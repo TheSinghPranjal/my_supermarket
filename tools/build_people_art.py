@@ -106,8 +106,10 @@ m = ~outside(p, 5)
 m &= ~((yy > at(0, 1040)[1]) & (p.min(-1) > 125) & (p.max(-1) - p.min(-1) < 70) & ((xx < at(345, 0)[0]) | (xx > at(805, 0)[0])
                                                                                      | ((xx > at(528, 0)[0]) & (xx < at(594, 0)[0]))))
 m = solid(m & (yy < at(0, 1146)[1]), 9)
-low = yy > at(0, 420)[1]
-halves(p, 'ollie', m & ~(low & (xx > at(762, 0)[0])), m & low & (xx > at(735, 0)[0]))
+m &= ~((yy > at(0, 984)[1]) & (p.min(-1) > 125) & (p[..., 0] - p[..., 2] > 8) & (xx > at(534, 0)[0]) & (xx < at(590, 0)[0]))
+bands = ((440, 585, 815, 815), (585, 735, 752, 735), (735, 872, 763, 763))  # from y, to y, body's edge, hand's edge
+inside = lambda e: np.any([(yy >= at(0, b[0])[1]) & (yy < at(0, b[1])[1]) & (xx > at(b[e], 0)[0]) for b in bands], 0)
+halves(p, 'ollie', m & ~inside(2), m & inside(3))
 
 # ---------------------------------------------------------------- Kiki
 box = (180, 288, 392, 544)

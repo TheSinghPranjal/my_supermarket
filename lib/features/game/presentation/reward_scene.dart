@@ -45,6 +45,15 @@ class _RewardSceneState extends ConsumerState<RewardScene> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The stars must be ready before they fly in.
+    for (final (file, _) in _stars) {
+      precacheImage(AssetImage('$_dir/$file.webp'), context);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = ref.watch(gameServicesProvider);
     final (coins, stars) = ref.watch(gameControllerProvider.select((g) => (g.progress.coins, g.progress.stars)));
@@ -108,7 +117,11 @@ class _RewardSceneState extends ConsumerState<RewardScene> {
           // ---------------- LEFT: thank you!
           words(300, 192, 690, 262, 'Thank you so much!', 44),
           if (customers.isNotEmpty)
-            at(customers.first == 'milo' ? const Rect.fromLTRB(300, 286, 676, 760) : const Rect.fromLTRB(384, 304, 660, 758),
+            at(switch (customers.first) {
+                  'milo' => const Rect.fromLTRB(300, 286, 676, 760),
+                  'ollie' => const Rect.fromLTRB(338, 304, 712, 758),
+                  _ => const Rect.fromLTRB(384, 304, 660, 758),
+                },
                 person(customers.first)),
           for (final (i, id) in customers.skip(1).indexed)
             at(Rect.fromLTWH(618 - i * 88, 610 + i * 22, 118, 176), person(id)),

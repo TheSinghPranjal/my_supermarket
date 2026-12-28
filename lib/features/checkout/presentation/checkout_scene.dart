@@ -198,7 +198,7 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with SingleTicker
             at(166, 284, 386, 550, const Shopper(characterId: 'kiki', counter: true))
           else
             at(
-              126, 270, 396, 519,
+              customer.characterId == 'ollie' ? 104 : 126, 270, customer.characterId == 'ollie' ? 414 : 396, 519,
               ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topCenter,

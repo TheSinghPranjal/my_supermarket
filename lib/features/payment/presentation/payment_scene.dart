@@ -141,7 +141,7 @@ class _PaymentSceneState extends ConsumerState<PaymentScene> {
             at(132, 340, 424, 676, Shopper(characterId: 'tutu', happy: auto || ready))
           else
             at(
-              150, 346, 418, 664,
+              customer.characterId == 'ollie' ? 118 : 150, 346, customer.characterId == 'ollie' ? 446 : 418, 664,
               Shopper(
                   characterId: customer.characterId,
                   variant: customer.variant,
