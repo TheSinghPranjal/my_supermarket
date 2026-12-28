@@ -1,0 +1,251 @@
+// Renders the real game screens to PNG for visual review.
+// Run: flutter test tool/screen_preview_test.dart   Output: build/screens/*.png
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_supermarket/app/app.dart';
+import 'package:my_supermarket/app/router.dart';
+import 'package:my_supermarket/features/game/application/game_controller.dart';
+import 'package:my_supermarket/features/home/presentation/home_screen.dart';
+import 'package:my_supermarket/features/missions/domain/mission.dart';
+import 'package:my_supermarket/features/payment/domain/payment.dart';
+
+import '../test/helpers.dart';
+
+Future<void> _font() async {
+  final data = File('assets/fonts/PatrickHand-Regular.ttf').readAsBytesSync();
+  final loader = FontLoader('PatrickHand')..addFont(Future.value(ByteData.view(data.buffer)));
+  await loader.load();
+  final fredoka = File('assets/fonts/Fredoka.ttf').readAsBytesSync();
+  await (FontLoader('Fredoka')..addFont(Future.value(ByteData.view(fredoka.buffer)))).load();
+}
+
+Future<void> _save(WidgetTester t, String name) async {
+  await t.runAsync(() async {
+    final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+    final img = await b.toImage(pixelRatio: .5);
+    final png = await img.toByteData(format: ui.ImageByteFormat.png);
+    Directory('build/screens').createSync(recursive: true);
+    File('build/screens/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
+
+Future<ProviderContainer> _app(WidgetTester t, String at, {void Function(SupermarketGameController)? setup, Size size = const Size(1920, 1080)}) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  final c = makeContainer();
+  setup?.call(c.read(gameControllerProvider.notifier));
+  await t.pumpWidget(RepaintBoundary(
+    key: const ValueKey('shot'),
+    child: UncontrolledProviderScope(container: c, child: MySupermarketApp(router: buildRouter(initialLocation: at))),
+  ));
+  if (at == '/') {
+    await t.runAsync(() => HomeScreen.precache(t.element(find.byType(HomeScreen))));
+  }
+  await t.pump();
+  if (at == '/missions' || at == '/play') {
+    await t.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+  }
+  await t.pump(const Duration(milliseconds: 900));
+  return c;
+}
+
+void _playUntil(SupermarketGameController c, MissionActivity a) {
+  while (c.run!.step?.activity != a) {
+    playOneStep(c, freeMethod: PaymentMethod.coins);
+  }
+}
+
+void _unlockTo(SupermarketGameController c, int n) {
+  for (final m in services.missions.missions.where((m) => m.number < n)) {
+    c.startMission(m.missionId);
+    playActiveRun(c);
+    c.clearFinishedRun();
+  }
+}
+
+void _startWith(SupermarketGameController c, MissionActivity a, {bool Function(SupermarketMission)? where}) {
+  final m = services.missions.missions
+      .firstWhere((m) => m.requiredActivities.contains(a) && (where == null || where(m)));
+  _unlockTo(c, m.number);
+  c.startMission(m.missionId);
+  _playUntil(c, a);
+}
+
+void main() {
+  setUpAll(_font);
+  final shots = <String, (String, void Function(SupermarketGameController)?)>{
+    'home': ('/', null),
+    'missions': ('/missions', null),
+    'aisle': ('/play', (c) => c.startMission('m001')),
+    'aisle_fridge': ('/play', (c) {
+      c.startMission('m001');
+      c.selectDepartment('dairy');
+    }),
+    'weigh': ('/play', (c) {
+      final m = services.missions.missions.firstWhere((m) => m.requiredActivities.contains(MissionActivity.weigh));
+      _unlockTo(c, m.number);
+      c.startMission(m.missionId);
+      _playUntil(c, MissionActivity.weigh);
+      final id = services.scale.itemsToWeigh(c.run!.session!.trolley).first;
+      c.placeOnScale(id);
+    }),
+    'checkout': ('/play', (c) {
+      _startWith(c, MissionActivity.scan);
+      c.scanUnit(c.nextUnscanned()!);
+    }),
+    'payment': ('/play', (c) {
+      _startWith(c, MissionActivity.pay, where: (m) => m.paymentMethod == PaymentMethod.coins);
+      c.insertMoney(2);
+    }),
+    'bagging': ('/play', (c) {
+      _startWith(c, MissionActivity.bag);
+    }),
+    'delivery': ('/play', (c) {
+      final m = services.missions.missions.firstWhere((m) => m.requiredActivities.contains(MissionActivity.delivery));
+      _unlockTo(c, m.number);
+      c.startMission(m.missionId);
+      _playUntil(c, MissionActivity.delivery);
+      c.openTruckDoor();
+    }),
+    'restock': ('/play', (c) {
+      final m = services.missions.missions.firstWhere((m) => m.requiredActivities.contains(MissionActivity.restock));
+      _unlockTo(c, m.number);
+      c.startMission(m.missionId);
+      _playUntil(c, MissionActivity.restock);
+    }),
+    'reward': ('/play', (c) {
+      c.startMission('m001');
+      playActiveRun(c);
+    }),
+    'map': ('/map', null),
+    'store': ('/store', (c) => _unlockTo(c, 30)),
+    'album': ('/album', (c) => _unlockTo(c, 20)),
+    'settings': ('/settings', null),
+    'free': ('/free', null),
+    'sort': ('/minigame/sort', null),
+    'claw': ('/minigame/claw', null),
+    'popcorn': ('/minigame/popcorn', null),
+    'gift': ('/minigame/giftwrap', null),
+    'clean': ('/minigame/clean', null),
+    'samples': ('/minigame/samples', null),
+    'flowers': ('/minigame/flowers', null),
+    'samples_mission': ('/play', (c) => _startWith(c, MissionActivity.samples)),
+    'flowers_mission': ('/play', (c) => _startWith(c, MissionActivity.flowers)),
+  };
+  for (final e in shots.entries) {
+    testWidgets('shot ${e.key}', (t) async {
+      await _app(t, e.value.$1, setup: e.value.$2);
+      await _save(t, e.key);
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
+
+  for (final e in {'phone': const Size(2340, 1080), 'mockup': const Size(1782, 839), 'tablet': const Size(2048, 1536)}.entries) {
+    testWidgets('shot home_${e.key}', (t) async {
+      await _app(t, '/', size: e.value, setup: (c) {
+        if (e.key == 'mockup') return;
+        _unlockTo(c, 12);
+        c.startMission('m001');
+      });
+      await _save(t, 'home_${e.key}');
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
+
+  for (final e in {
+    'new': (const Size(1778, 838), 1),
+    'phone': (const Size(2340, 1080), 4),
+    'tablet': (const Size(2048, 1536), 6),
+    'fifteen': (const Size(2340, 1080), 40),
+    'last': (const Size(2340, 1080), 83),
+  }.entries) {
+    testWidgets('shot missions_${e.key}', (t) async {
+      await _app(t, '/missions', size: e.value.$1, setup: (c) => _unlockTo(c, e.value.$2));
+      await _save(t, 'missions_${e.key}');
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
+
+  for (final e in {
+    'picture': (const Size(1780, 837), 5, null),
+    'phone': (const Size(2340, 1080), 10, 'bakery'),
+    'tablet': (const Size(2048, 1536), 5, null),
+    'pantry': (const Size(1920, 1080), 60, 'pantry'),
+    'free': (const Size(2340, 1080), 30, 'drinks'),
+    'long': (const Size(2340, 1080), 105, 'snacks'),
+  }.entries) {
+    testWidgets('shot aisle_${e.key}', (t) async {
+      final (size, level, dept) = e.value;
+      final c = await _app(t, '/play', size: size, setup: (c) {
+        _unlockTo(c, level);
+        if (e.key == 'free') {
+          c.startFreePlay('bella');
+        } else {
+          c.startMission(services.missions.byNumber(level).missionId);
+        }
+        if (dept != null) c.selectDepartment(dept);
+      });
+      if (e.key == 'picture') {
+        for (final name in ['Apple', 'Banana']) {
+          await t.tap(find.bySemanticsLabel(RegExp('^$name, [0-9]+ left')).first);
+          await t.pump(const Duration(milliseconds: 900));
+        }
+        await t.runAsync(() async {
+          for (final i in find.byType(Image).evaluate()) {
+            await precacheImage((i.widget as Image).image, i);
+          }
+        });
+        for (var i = 0; i < 8; i++) {
+          await t.pump(const Duration(milliseconds: 500));
+        }
+        expect(c.read(gameControllerProvider).run!.session!.canCheckout, isTrue);
+      }
+      await _save(t, 'aisle_${e.key}');
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
+
+  testWidgets('shot samples_cut', (t) async {
+    await _app(t, '/minigame/samples');
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.bySemanticsLabel(RegExp('^Cut the')));
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    await t.tap(find.bySemanticsLabel('Sample piece').first);
+    await t.pump(const Duration(milliseconds: 300));
+    await _save(t, 'samples_cut');
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 500));
+    }
+  });
+
+  testWidgets('shot flowers_building', (t) async {
+    await _app(t, '/minigame/flowers');
+    await t.tap(find.bySemanticsLabel('pink flowers'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.bySemanticsLabel('yellow flowers'));
+    await t.pump(const Duration(milliseconds: 300));
+    await _save(t, 'flowers_building');
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 500));
+    }
+  });
+}
