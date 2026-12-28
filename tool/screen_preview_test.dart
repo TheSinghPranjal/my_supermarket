@@ -351,4 +351,28 @@ void main() {
       }
     });
   }
+
+  // The packing counter: a start, half way, all packed, four bags, a full tray.
+  for (final (name, size, level, packed) in [
+    ('start', const Size(2340, 1080), 10, 0),
+    ('half', const Size(1920, 1080), 73, 9),
+    ('done', const Size(2340, 1080), 10, 99),
+    ('four', const Size(2340, 1080), 73, 0),
+    ('two', const Size(2340, 1080), 94, 3),
+    ('tablet', const Size(2048, 1536), 10, 1),
+  ]) {
+    testWidgets('shot bag_$name', (t) async {
+      final c = await _app(t, '/play', size: size, setup: (c) {
+        _unlockTo(c, level);
+        c.startMission(services.missions.byNumber(level).missionId);
+        _playUntil(c, MissionActivity.bag);
+        for (final u in c.run!.bagging!.units.take(packed)) {
+          c.placeInBag(u.unitId, services.bagging.suggestBag(c.run!.bagging!, u.unitId)!);
+        }
+      });
+      expect(c.read(gameControllerProvider).run!.step!.activity, MissionActivity.bag);
+      await _save(t, 'bag_$name');
+      await t.pump(const Duration(seconds: 1));
+    });
+  }
 }

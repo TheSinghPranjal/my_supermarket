@@ -64,6 +64,7 @@ flutter:
     - assets/images/reward/
     - assets/images/paid/
     - assets/images/scan/
+    - assets/images/bag/
 
   fonts:
     - family: PatrickHand

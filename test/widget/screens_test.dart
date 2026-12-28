@@ -31,6 +31,20 @@ Future<ProviderContainer> pumpApp(WidgetTester tester, Size size, {String at = '
   return c;
 }
 
+/// Plays everything before [level], then that level up to the packing step.
+void reachBagging(SupermarketGameController ctl, int level) {
+  for (final m in services.missions.missions.where((m) => m.number < level)) {
+    if (ctl.state.progress.hasCompleted(m.number)) continue;
+    ctl.startMission(m.missionId);
+    playActiveRun(ctl);
+    ctl.clearFinishedRun();
+  }
+  ctl.startMission(services.missions.byNumber(level).missionId);
+  while (ctl.run!.step!.activity != MissionActivity.bag) {
+    playOneStep(ctl);
+  }
+}
+
 /// Lets toasts, flights and delayed sounds finish so no timers leak.
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 8; i++) {
@@ -187,6 +201,72 @@ void main() {
     expect(ctl.run!.step!.activity, MissionActivity.pay);
     await settle(tester);
   });
+
+  testWidgets('bagging: items are dragged to their bag, then handed over', (tester) async {
+    final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
+    final ctl = c.read(gameControllerProvider.notifier);
+    reachBagging(ctl, 10);
+    await settle(tester);
+    Future<void> drag(String item, String bag) async {
+      final from = tester.getCenter(find.bySemanticsLabel(item));
+      await tester.dragFrom(from, tester.getCenter(find.byKey(ValueKey(bag))) - from);
+      await settle(tester);
+    }
+
+    await drag('Apple', 'cold_0');
+    expect(ctl.run!.bagging!.unpacked, hasLength(3), reason: 'an apple is not cold food');
+    await drag('Apple', 'fresh_0');
+    expect(ctl.run!.bagging!.unpacked, hasLength(2));
+    await tester.tap(find.bySemanticsLabel('Take out Apple'));
+    await settle(tester);
+    expect(ctl.run!.bagging!.unpacked, hasLength(3));
+
+    await tester.tap(find.bySemanticsLabel('Hand over'));
+    await settle(tester);
+    expect(ctl.run!.step!.activity, MissionActivity.bag, reason: 'not packed yet');
+
+    await tester.tap(find.bySemanticsLabel('Help me'));
+    await settle(tester);
+    expect(ctl.run!.bagging!.allBagged, isTrue);
+    await tester.tap(find.bySemanticsLabel('Hand over'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctl.run!.bagging!.handedOver, isTrue);
+    await settle(tester);
+  });
+
+  // Level 10 once overflowed on phones with a notch; 73 has four bags and 103
+  // the longest list. An overflow fails the test by itself.
+  for (final (size, ratio, left) in [
+    (const Size(2622, 1206), 3.0, 62.0),
+    (const Size(1792, 828), 2.0, 48.0),
+    (const Size(1334, 750), 2.0, 0.0),
+    (const Size(2048, 1536), 2.0, 0.0),
+  ]) {
+    testWidgets('bagging: nothing overflows on ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+      final c = await pumpApp(tester, size, at: '/play');
+      final notch = FakeViewPadding(left: left * ratio, right: left * ratio, bottom: left == 0 ? 0 : 21 * ratio);
+      tester.view
+        ..devicePixelRatio = ratio
+        ..padding = notch
+        ..viewPadding = notch;
+      final ctl = c.read(gameControllerProvider.notifier);
+      for (final level in [10, 73, 103]) {
+        reachBagging(ctl, level);
+        await settle(tester);
+        final screen = Offset.zero & size / ratio;
+        for (final u in ctl.run!.bagging!.units) {
+          final card = tester.getRect(find.byKey(ValueKey(u.unitId)));
+          expect(screen.contains(card.topLeft) && screen.contains(card.bottomRight), isTrue, reason: 'level $level ${u.unitId}');
+        }
+        ctl.bagHelp();
+        await settle(tester);
+        playActiveRun(ctl);
+        await settle(tester);
+        ctl.clearFinishedRun();
+      }
+      await settle(tester);
+    });
+  }
 
   testWidgets('payment: Thank you finishes it, coins can be counted and taken back', (tester) async {
     final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
