@@ -16,6 +16,8 @@ import 'package:my_supermarket/features/missions/domain/mission.dart';
 import 'package:my_supermarket/features/missions/presentation/mission_briefing.dart';
 import 'package:my_supermarket/features/missions/presentation/mission_select_screen.dart';
 import 'package:my_supermarket/features/payment/domain/payment.dart';
+import 'package:my_supermarket/features/progression/domain/store_progress.dart';
+import 'package:my_supermarket/features/weighing/domain/weighing.dart';
 
 import '../test/helpers.dart';
 
@@ -373,6 +375,91 @@ void main() {
       expect(c.read(gameControllerProvider).run!.step!.activity, MissionActivity.bag);
       await _save(t, 'bag_$name');
       await t.pump(const Duration(seconds: 1));
+    });
+  }
+
+  // The scale: a start, all on it, weighed, several kinds, a tablet.
+  for (final (name, size, level, actions, junior) in [
+    ('start', const Size(2340, 1080), 16, 0, false),
+    ('ready', const Size(2340, 1080), 16, 3, false),
+    ('done', const Size(1920, 1080), 16, 4, false),
+    ('kinds', const Size(2340, 1080), 73, 5, false),
+    ('grapes', const Size(2340, 1080), 17, 3, true),
+    ('tablet', const Size(2048, 1536), 16, 2, false),
+  ]) {
+    testWidgets('shot weigh_$name', (t) async {
+      final c = await _app(t, '/play', size: size, setup: (c) {
+        _unlockTo(c, level);
+        if (junior) c.setAgeMode(AgeMode.junior);
+        c.startMission(services.missions.byNumber(level).missionId);
+        _playUntil(c, MissionActivity.weigh);
+        for (var i = 0; i < actions; i++) {
+          final r = c.run!, w = services.scale.itemsToWeigh(r.session!.trolley).where((id) => !r.weighing.weighed.containsKey(id));
+          if (c.placeOnScale(w.first) != WeighOutcome.placed) c.pressWeigh();
+        }
+      });
+      expect(c.read(gameControllerProvider).run!.step!.activity, MissionActivity.weigh);
+      await _save(t, 'weigh_$name');
+      await t.pump(const Duration(seconds: 1));
+    });
+  }
+
+  // The celebration in motion, and Kiki at every counter.
+  testWidgets('shot party', (t) async {
+    await _app(t, '/play', size: const Size(2340, 1080), setup: (c) {
+      c.startMission('m001');
+      playActiveRun(c);
+    });
+    for (var i = 0; i < 4; i++) {
+      await _save(t, 'party_$i');
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    await t.pump(const Duration(seconds: 5));
+  });
+  for (final a in [MissionActivity.weigh, MissionActivity.scan, MissionActivity.pay, MissionActivity.bag]) {
+    testWidgets('shot kiki_${a.name}', (t) async {
+      await _app(t, '/play', size: const Size(2340, 1080), setup: (c) {
+        final m = services.missions.missions.firstWhere(
+            (m) => m.requiredActivities.contains(a) && m.requiredActivities.contains(MissionActivity.scan) && m.customerId == 'kiki');
+        _unlockTo(c, m.number);
+        c.startMission(m.missionId);
+        while (c.run!.step!.activity != a) {
+          playOneStep(c);
+        }
+      });
+      await _save(t, 'kiki_${a.name}');
+      await t.pump(const Duration(seconds: 1));
+    });
+  }
+
+  // Ollie: the level popup, then every step of level 18.
+  testWidgets('shot ollie_popup', (t) async {
+    await _app(t, '/missions', size: const Size(2340, 1080), setup: (c) => _unlockTo(c, 18));
+    MissionBriefing.show(t.element(find.byType(MissionSelectScreen)), services.missions.byNumber(18));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await t.pump(const Duration(milliseconds: 600));
+    await _save(t, 'ollie_popup');
+  });
+  for (final a in [MissionActivity.scan, MissionActivity.pay, MissionActivity.bag, null]) {
+    testWidgets('shot ollie_${a?.name ?? 'reward'}', (t) async {
+      await _app(t, '/play', size: const Size(2340, 1080), setup: (c) {
+        _unlockTo(c, 18);
+        c.startMission(services.missions.byNumber(18).missionId);
+        while (c.run!.step?.activity != a) {
+          playOneStep(c);
+        }
+        while (a == MissionActivity.scan && c.nextUnscanned() != null) {
+          c.scanUnit(c.nextUnscanned()!);
+        }
+      });
+      await _save(t, 'ollie_${a?.name ?? 'reward'}');
+      await t.pump(const Duration(seconds: 7));
     });
   }
 }

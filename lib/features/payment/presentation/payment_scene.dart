@@ -4,10 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/audio/audio_manager.dart';
 import '../../../core/sketch/palette.dart';
 import '../../../shared/art/checkout_art.dart';
+import '../../../shared/widgets/celebration.dart';
 import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/sketch_ui.dart';
 import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
+import '../../customers/presentation/shopper.dart';
 import '../../game/application/game_controller.dart';
 import '../../shopping/presentation/aisle_art.dart' show BrightArt, aisleDir, greyFilter;
 import '../domain/payment.dart';
@@ -137,24 +138,16 @@ class _PaymentSceneState extends ConsumerState<PaymentScene> {
             )),
           ),
           if (customer.characterId == 'tutu')
-            at(132, 340, 424, 676, image('tutu'))
+            at(132, 340, 424, 676, Shopper(characterId: 'tutu', happy: auto || ready))
           else
             at(
               150, 346, 418, 664,
-              switch (customer.characterId) {
-                final id && ('milo' || 'bella') => Image.asset('assets/images/briefing/${id == 'milo' ? 'milo_cut' : id}.webp',
-                    alignment: Alignment.bottomCenter, filterQuality: FilterQuality.medium),
-                final id => FittedBox(
-                    alignment: Alignment.bottomCenter,
-                    child: BrightArt(
-                      child: CustomerAvatar(
-                          characterId: id,
-                          variant: customer.variant,
-                          pose: auto || ready ? CustomerPose.thankful : CustomerPose.waiting,
-                          height: 320),
-                    ),
-                  ),
-              },
+              Shopper(
+                  characterId: customer.characterId,
+                  variant: customer.variant,
+                  happy: auto || ready,
+                  feet: true,
+                  pose: auto || ready ? CustomerPose.thankful : CustomerPose.waiting),
             ),
 
           // ---------------- WHAT IT COSTS
@@ -220,6 +213,7 @@ class _PaymentSceneState extends ConsumerState<PaymentScene> {
               ),
             ],
           ],
+          if (auto || ready) const Positioned.fill(child: Confetti()),
         ]);
       }),
     );

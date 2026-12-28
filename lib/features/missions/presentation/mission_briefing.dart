@@ -7,6 +7,7 @@ import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/sketch_icons.dart';
 import '../../customers/domain/entities/customer.dart';
 import '../../customers/presentation/customer_avatar.dart';
+import '../../customers/presentation/shopper.dart';
 import '../../game/application/game_controller.dart';
 import '../../shopping/presentation/aisle_art.dart';
 import '../domain/mission.dart';
@@ -105,11 +106,8 @@ class _MissionBriefingState extends ConsumerState<MissionBriefing> {
             at(392, 330, 600, 642, Image.asset('$_dir/bella.webp', filterQuality: FilterQuality.medium))
           else
             at(
-              400, 330, 660, 634,
-              FittedBox(
-                child: BrightArt(
-                    child: CustomerAvatar(characterId: mission.customerId, pose: CustomerPose.shopping, height: 300)),
-              ),
+              mission.customerId == 'ollie' ? 384 : 400, 334, 664, 622,
+              Shopper(characterId: mission.customerId, pose: CustomerPose.shopping),
             ),
 
           // ---------------- what they need

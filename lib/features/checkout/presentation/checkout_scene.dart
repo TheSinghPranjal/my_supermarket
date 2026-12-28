@@ -9,11 +9,10 @@ import '../../../core/sketch/palette.dart';
 import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/scene.dart';
 import '../../../shared/widgets/sketch_ui.dart';
-import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
+import '../../customers/presentation/shopper.dart';
 import '../../game/application/game_controller.dart';
 import '../../products/domain/entities/product_definition.dart';
-import '../../shopping/presentation/aisle_art.dart' show AisleProduct, BrightArt;
+import '../../shopping/presentation/aisle_art.dart' show AisleProduct;
 import '../../shopping/presentation/shopping_list_panel.dart' show Stitches;
 import '../../weighing/domain/weighing.dart';
 import '../domain/checkout.dart';
@@ -76,7 +75,7 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with SingleTicker
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    for (final n in ['scene', 'tutu', 'auto', 'pay', 'home']) {
+    for (final n in ['scene', 'tutu', 'thumb', 'auto', 'pay', 'home']) {
       precacheImage(AssetImage('$_dir/$n.webp'), context);
     }
   }
@@ -195,29 +194,23 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with SingleTicker
           ),
           if (customer.characterId == 'tutu')
             at(112, 266, 398, 550, image('tutu'))
+          else if (customer.characterId == 'kiki')
+            at(166, 284, 386, 550, const Shopper(characterId: 'kiki', counter: true))
           else
             at(
-              140, 274, 396, 519,
+              126, 270, 396, 519,
               ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topCenter,
                   maxHeight: 330 * f.sy,
-                  child: switch (customer.characterId) {
-                    final id && ('milo' || 'bella') =>
-                      Image.asset('assets/images/briefing/${id == 'milo' ? 'milo_cut' : id}.webp', filterQuality: FilterQuality.medium),
-                    final id => FittedBox(
-                        child: BrightArt(
-                          child: CustomerAvatar(
-                              characterId: id,
-                              variant: customer.variant,
-                              pose: checkout.scannedItems.isEmpty ? CustomerPose.waiting : CustomerPose.happy,
-                              height: 330),
-                        ),
-                      ),
-                  },
+                  child: Shopper(
+                      characterId: customer.characterId, variant: customer.variant, happy: checkout.scannedItems.isNotEmpty, counter: true),
                 ),
               ),
             ),
+
+          // ---------------- THE CASHIER'S THUMB
+          at(996, 280, 1068, 370, WavingHand(pivot: const Alignment(.55, .45), angle: .13, child: image('thumb'))),
 
           // ---------------- SCANNER
           at(
@@ -245,7 +238,13 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with SingleTicker
               fit(Text(done ? '$total' : _display, style: pictureType(36 * k, color: const Color(0xFF2FE22B))), Alignment.centerRight)),
 
           // ---------------- BELT
-          at(398, 330, 806, 540, _Belt(pending: pending, onTap: (unit, from) => _scan(unit, from: from))),
+          at(398, 330, 806, 540, _Belt(
+            // Once everything is scanned it all stands there again, ready to pay for.
+            pending: done ? checkout.units : pending,
+            scanned: done,
+            total: checkout.units.length,
+            onTap: (unit, from) => _scan(unit, from: from),
+          )),
 
           // ---------------- RECEIPT
           at(1372, 244, 1716, 480, _ReceiptRows(lines: receipt, junior: junior, scale: k)),
@@ -277,10 +276,26 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with SingleTicker
             at(778, 641, 1214, 780, PictureButton(asset: '$_dir/auto.webp', label: 'Auto-scan', onTap: _autoScan)),
           at(
             1239, 641, 1702, 780,
-            PictureButton(asset: '$_dir/pay.webp', label: 'Take payment', sound: done ? Sfx.register : Sfx.pop, onTap: _takePayment),
+            Breathe(
+              on: done,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: const StadiumBorder(),
+                  shadows: [
+                    if (done) ...[
+                      BoxShadow(color: const Color(0xFFFFD400), blurRadius: 14 * k, spreadRadius: 13 * k),
+                      BoxShadow(color: const Color(0xFFFFF36B), spreadRadius: 8 * k),
+                    ],
+                  ],
+                ),
+                child: PictureButton(asset: '$_dir/pay.webp', label: 'Take payment', sound: done ? Sfx.register : Sfx.pop, onTap: _takePayment),
+              ),
+            ),
           ),
-          if (done)
-            at(1610, 700, 1720, 810, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k))))
+          if (done) ...[
+            at(1684, 600, 1756, 676, const CustomPaint(painter: _Rays())),
+            at(1610, 716, 1720, 826, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k)))),
+          ]
           else if (checkout.scannedItems.isEmpty)
             Positioned.fromRect(
               rect: f.rect(const Rect.fromLTWH(455, 430, 110, 110)),
@@ -294,7 +309,14 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with SingleTicker
 
 /// The shopping that still has to be scanned, as large as fits on the belt.
 class _Belt extends StatelessWidget {
-  const _Belt({required this.pending, required this.onTap});
+  const _Belt({required this.pending, required this.total, required this.onTap, this.scanned = false});
+
+  /// Only to look at: nothing here can be scanned again.
+  final bool scanned;
+
+  /// How many there were at the start: this sets the size, so that nothing
+  /// grows when an item leaves the belt.
+  final int total;
   final List<CheckoutUnit> pending;
   final void Function(CheckoutUnit unit, Offset from) onTap;
 
@@ -302,20 +324,21 @@ class _Belt extends StatelessWidget {
   Widget build(BuildContext context) => Consumer(builder: (context, ref, _) {
         final catalog = ref.watch(gameServicesProvider).catalog;
         return LayoutBuilder(builder: (context, b) {
-          final n = pending.length;
           // Two stand like in the picture; from five on, the belt scrolls.
-          final size = math.min(b.maxHeight * .86, b.maxWidth / n.clamp(2, 4) * .92);
+          final size = math.min(b.maxHeight * .86, b.maxWidth / total.clamp(2, 4) * .92);
           return Align(
             alignment: Alignment.bottomLeft,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              physics: n > 4 ? null : const NeverScrollableScrollPhysics(),
+              physics: pending.length > 4 ? null : const NeverScrollableScrollPhysics(),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 for (final unit in pending)
                   Padding(
-                    key: ValueKey(unit.unitId),
+                    key: ValueKey('${unit.unitId}$scanned'),
                     padding: EdgeInsets.symmetric(horizontal: size * .04),
-                    child: _BeltItem(product: catalog[unit.productId], size: size, unit: unit, onTap: (from) => onTap(unit, from)),
+                    child: scanned
+                        ? _PopIn(child: _BeltGoods(product: catalog[unit.productId], size: size))
+                        : _BeltItem(product: catalog[unit.productId], size: size, unit: unit, onTap: (from) => onTap(unit, from)),
                   ),
               ]),
             ),
@@ -324,16 +347,14 @@ class _Belt extends StatelessWidget {
       });
 }
 
-class _BeltItem extends StatelessWidget {
-  const _BeltItem({required this.product, required this.size, required this.onTap, required this.unit});
+/// A product with its barcode sticker.
+class _BeltGoods extends StatelessWidget {
+  const _BeltGoods({required this.product, required this.size});
   final ProductDefinition product;
   final double size;
-  final CheckoutUnit unit;
-  final void Function(Offset from) onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final art = SizedBox.square(
+  Widget build(BuildContext context) => SizedBox.square(
       dimension: size,
       child: Stack(alignment: Alignment.bottomCenter, children: [
         AisleProduct(product, size: size),
@@ -349,6 +370,51 @@ class _BeltItem extends StatelessWidget {
         ),
       ]),
     );
+}
+
+class _PopIn extends StatelessWidget {
+  const _PopIn({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutBack,
+        builder: (_, t, child) => Transform.scale(scale: t, alignment: Alignment.bottomCenter, child: child),
+        child: child,
+      );
+}
+
+/// Three little rays beside the button that is ready to press.
+class _Rays extends CustomPainter {
+  const _Rays();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final from = Offset(-size.width * .25, size.height * 1.2);
+    for (final (angle, near, far) in [(-1.32, .72, 1.2), (-.86, .82, 1.4), (-.42, .8, 1.2)]) {
+      final d = Offset.fromDirection(angle, size.height);
+      for (final (color, width) in [(Colors.white, .3), (const Color(0xFFFF9D00), .19), (const Color(0xFFFFD21C), .13)]) {
+        canvas.drawLine(from + d * near, from + d * far,
+            Paint()..color = color..strokeWidth = size.height * width..strokeCap = StrokeCap.round);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Rays old) => false;
+}
+
+class _BeltItem extends StatelessWidget {
+  const _BeltItem({required this.product, required this.size, required this.onTap, required this.unit});
+  final ProductDefinition product;
+  final double size;
+  final CheckoutUnit unit;
+  final void Function(Offset from) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final art = _BeltGoods(product: product, size: size);
     return Semantics(
       button: true,
       label: 'Scan ${product.name}',

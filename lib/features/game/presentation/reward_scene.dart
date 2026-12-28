@@ -4,9 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/audio/audio_manager.dart';
 import '../../../shared/art/deco_art.dart';
+import '../../../shared/widgets/celebration.dart';
 import '../../../shared/widgets/picture_scene.dart';
 import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
+import '../../customers/presentation/shopper.dart';
 import '../../progression/data/progression_data.dart';
 import '../../progression/presentation/sticker_view.dart';
 import '../../shopping/presentation/aisle_art.dart';
@@ -39,7 +40,6 @@ class _RewardSceneState extends ConsumerState<RewardScene> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final audio = ref.read(audioProvider);
       audio.play(Sfx.thanks);
-      Future.delayed(const Duration(milliseconds: 500), () => audio.play(Sfx.success));
       audio.say('Thank you! You are a super shop manager!');
     });
   }
@@ -86,19 +86,8 @@ class _RewardSceneState extends ConsumerState<RewardScene> {
               excludeSemantics: true,
               child: FittedBox(fit: BoxFit.scaleDown, child: Text('$v', style: pictureType(37 * k, color: _ink))),
             ));
-        Widget person(String id, double height) {
-          final who = s.customers[id];
-          return who.characterId == 'bella'
-              ? Image.asset('assets/images/briefing/bella.webp',
-                  alignment: Alignment.bottomCenter, filterQuality: FilterQuality.medium)
-              : FittedBox(
-                  alignment: Alignment.bottomCenter,
-                  child: BrightArt(
-                    child: CustomerAvatar(
-                        characterId: who.characterId, variant: who.variant, pose: CustomerPose.thankful, height: height),
-                  ),
-                );
-        }
+        Widget person(String id) => Shopper(
+            characterId: s.customers[id].characterId, variant: s.customers[id].variant, happy: true, joy: true, pose: CustomerPose.thankful);
 
         void home() {
           c.clearFinishedRun();
@@ -118,31 +107,34 @@ class _RewardSceneState extends ConsumerState<RewardScene> {
 
           // ---------------- LEFT: thank you!
           words(300, 192, 690, 262, 'Thank you so much!', 44),
-          if (customers.firstOrNull == 'milo')
-            at(const Rect.fromLTRB(300, 286, 676, 760), image('milo'))
-          else if (customers.isNotEmpty)
-            at(const Rect.fromLTRB(384, 304, 660, 758), person(customers.first, 400)),
+          if (customers.isNotEmpty)
+            at(customers.first == 'milo' ? const Rect.fromLTRB(300, 286, 676, 760) : const Rect.fromLTRB(384, 304, 660, 758),
+                person(customers.first)),
           for (final (i, id) in customers.skip(1).indexed)
-            at(Rect.fromLTWH(618 - i * 88, 610 + i * 22, 118, 176), person(id, 170)),
+            at(Rect.fromLTWH(618 - i * 88, 610 + i * 22, 118, 176), person(id)),
 
           // ---------------- RIGHT: the prizes
           if (again) ...[
             at(const Rect.fromLTRB(918, 130, 1438, 256), image('banner')),
             words(960, 146, 1392, 222, 'Shopping Done!', 56, style: white(56, const Color(0xFF4E0B78))),
           ],
-          for (final (i, (file, rect)) in _stars.indexed)
-            at(
-              rect,
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: Duration(milliseconds: 500 + i * 250),
-                curve: Curves.elasticOut,
-                builder: (_, t, child) => Transform.scale(scale: t, child: child),
-                child: again || i < r.stars
-                    ? image(file)
-                    : Opacity(opacity: .45, child: ColorFiltered(colorFilter: greyFilter, child: image(file))),
-              ),
+          Positioned.fill(
+            child: StarShow(
+              earned: again ? 3 : r.stars,
+              onLand: (_, sound) {
+                ref.read(audioProvider)
+                  ..play(sound)
+                  ..tap();
+              },
+              place: (i, star) => at(_stars[i].$2, star),
+              stars: [
+                for (final (i, (file, _)) in _stars.indexed)
+                  again || i < r.stars
+                      ? image(file)
+                      : Opacity(opacity: .45, child: ColorFiltered(colorFilter: greyFilter, child: image(file))),
+              ],
             ),
+          ),
           at(
             const Rect.fromLTRB(1032, 446, 1412, 512),
             FittedBox(
@@ -203,6 +195,7 @@ class _RewardSceneState extends ConsumerState<RewardScene> {
                 ),
               ),
             ),
+          const Positioned.fill(child: Confetti(delay: Duration(milliseconds: 500))),
         ]);
       }),
     );

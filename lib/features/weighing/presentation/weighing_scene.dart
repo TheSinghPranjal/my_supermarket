@@ -1,20 +1,29 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/audio/audio_manager.dart';
 import '../../../core/sketch/palette.dart';
-import '../../../shared/art/checkout_art.dart';
-import '../../../shared/art/scene_art.dart';
+import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/scene.dart';
-import '../../../shared/widgets/sketch_icons.dart';
 import '../../../shared/widgets/sketch_ui.dart';
-import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
+import '../../customers/presentation/shopper.dart';
 import '../../game/application/game_controller.dart';
-import '../../products/presentation/product_art.dart';
+import '../../products/domain/entities/product_definition.dart';
+import '../../shopping/presentation/aisle_art.dart' show AisleProduct;
 import '../domain/weighing.dart';
 
+/// Artwork cut by tools/build_weigh_art.py; rects below are in pixels of the
+/// original picture (assets/source/weigh.png).
+const _dir = 'assets/images/weigh';
+const _ink = Color(0xFF3F0A4E);
+
+/// The scale reads in kilograms, like the one in the picture.
+String _kg(num grams) => '${(grams / 1000).toStringAsFixed(2)} kg';
+
+/// The weighing counter: every kind of loose produce goes on the scale and
+/// gets its label.
 class WeighingScene extends ConsumerStatefulWidget {
   const WeighingScene({super.key, required this.onHome, this.title});
   final VoidCallback onHome;
@@ -24,8 +33,21 @@ class WeighingScene extends ConsumerStatefulWidget {
 }
 
 class _WeighingSceneState extends ConsumerState<WeighingScene> {
-  final _scaleKey = GlobalKey();
+  final _plateKey = GlobalKey();
+  double _scale = 1;
+
+  /// The kind the child picked to weigh next, when there are several.
+  String? _picked;
+
   SupermarketGameController get c => ref.read(gameControllerProvider.notifier);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final n in ['scene', 'home', 'help', 'weigh', 'next', 'crate', 'sign']) {
+      precacheImage(AssetImage('$_dir/$n.webp'), context);
+    }
+  }
 
   void _place(String id, Offset? from) {
     final o = c.placeOnScale(id);
@@ -35,7 +57,8 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
       case WeighOutcome.placed:
         audio.play(Sfx.place);
         if (from != null) {
-          FlyingProduct.fly(context, p, from, FlyingProduct.centerOf(_scaleKey), size: 90 * context.u);
+          final size = 130 * _scale;
+          FlyingProduct.fly(context, p, from, FlyingProduct.centerOf(_plateKey), size: size, picture: AisleProduct(p, size: size));
         }
       case WeighOutcome.tooMany:
         GentleHint.show(context, 'All the ${p.nameFor(2).toLowerCase()} are already on the scale!', ref: ref);
@@ -54,8 +77,7 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
         audio.play(Sfx.scale);
         audio.play(Sfx.receipt);
         final junior = ref.read(gameControllerProvider).progress.isJunior;
-        GentleHint.show(context, junior ? 'Label printed!' : 'That weighs ${ProduceScaleService.format(r.grams)}!',
-            color: Palette.mint, ref: ref);
+        GentleHint.show(context, junior ? 'Label printed!' : 'That weighs ${_kg(r.grams)}!', color: Palette.mint, ref: ref);
       case WeighOutcome.notEnough:
         audio.play(Sfx.oops);
         GentleHint.show(context, 'Put all of them on the scale!', ref: ref);
@@ -67,171 +89,306 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
     }
   }
 
+  void _next() {
+    if (!c.finishWeighing()) GentleHint.show(context, 'Weigh everything first!', ref: ref);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final u = context.u;
     final run = ref.watch(gameControllerProvider.select((g) => g.run));
     final progress = ref.watch(gameControllerProvider.select((g) => g.progress));
     final s = ref.watch(gameServicesProvider);
     final trolley = run?.session?.trolley;
     if (run == null || trolley == null) return const SizedBox.shrink();
     final w8 = run.weighing;
-    final items = s.scale.itemsToWeigh(trolley);
+    final kinds = s.scale.itemsToWeigh(trolley);
+    if (kinds.isEmpty) return const SizedBox.shrink();
     final junior = progress.isJunior;
-    final onScale = w8.onScale;
-    final grams = s.scale.currentGrams(w8);
-    final current = onScale.isEmpty ? null : onScale.keys.first;
-    final target = current == null ? 0 : s.scale.gramsFor(current, trolley.quantityOf(current));
-    final allDone = s.scale.allWeighed(w8, trolley);
+    final done = s.scale.allWeighed(w8, trolley);
+    final waiting = [for (final id in kinds) if (!w8.weighed.containsKey(id)) id];
+    // What is on the scale comes first, then the child's choice, then the list.
+    final current = w8.onScale.keys.firstOrNull ??
+        (waiting.contains(_picked) ? _picked! : waiting.firstOrNull ?? (kinds.contains(_picked) ? _picked! : kinds.last));
+    final product = s.catalog[current];
+    final need = trolley.quantityOf(current);
+    final placed = w8.onScale[current] ?? 0;
+    final weighed = w8.weighed[current];
+    final onPlate = [for (final e in w8.onScale.entries) for (var i = 0; i < e.value; i++) e.key];
+    final ready = placed == need && w8.onScale.length == 1;
     final customer = s.customers[run.session!.customerId];
 
-    return SceneScaffold(
-      background: AisleBackgroundPainter(Palette.green, s.progression.lookFor(progress)),
-      title: widget.title ?? 'Weighing Scale',
-      onHome: widget.onHome,
-      actions: [RoundSketchButton(SketchIconType.help, size: .8, semantic: 'Help me', onTap: c.weighHelp)],
-      child: Row(children: [
-        // Produce to weigh
-        SizedBox(
-          width: context.screen.width * .3,
-          child: ListView(padding: EdgeInsets.all(14 * u), children: [
-            Text('Weigh these:', style: context.ts(38)),
-            for (final id in items)
-              Padding(
-                padding: EdgeInsets.only(bottom: 10 * u),
-                child: SketchPanel(
-                  color: w8.weighed.containsKey(id) ? Palette.mint : Palette.white,
-                  padding: EdgeInsets.all(10 * u),
-                  child: Row(children: [
-                    for (var i = 0; i < trolley.quantityOf(id) - (onScale[id] ?? 0) && !w8.weighed.containsKey(id); i++)
-                      if (i < 4)
-                        Draggable<String>(
-                          data: id,
-                          feedback: ProductArt(s.catalog[id], size: 90 * u),
-                          child: GestureDetector(
-                            onTapUp: (d) => _place(id, d.globalPosition),
-                            child: ProductArt(s.catalog[id], size: 70 * u),
-                          ),
-                        ),
-                    if (w8.weighed.containsKey(id)) ...[
-                      ProductArt(s.catalog[id], size: 70 * u),
-                      SizedBox(width: 8 * u),
-                      _Label(text: junior ? 'Done!' : ProduceScaleService.format(w8.weighed[id]!)),
-                    ],
-                    const Spacer(),
-                    Text('× ${trolley.quantityOf(id)}', style: context.ts(30)),
-                  ]),
+    String tip() {
+      if (done && !junior && w8.labels.length >= 2) {
+        final heavy = w8.labels.reduce((a, b) => a.grams >= b.grams ? a : b);
+        final light = w8.labels.reduce((a, b) => a.grams <= b.grams ? a : b);
+        return 'Heaviest: ${s.catalog[heavy.productId].nameFor(2)}   Lightest: ${s.catalog[light.productId].nameFor(2)}';
+      }
+      if (done) return 'All weighed! Press Next.';
+      if (ready) return 'Now press Weigh!';
+      final what = '$need ${product.nameFor(need).toLowerCase()}';
+      return junior ? 'Put $what on the scale' : 'Target: ${_kg(s.scale.gramsFor(current, need))} for $what';
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF8CCB74),
+      body: LayoutBuilder(builder: (context, box) {
+        final f = PictureFit(box.biggest,
+            frame: const Rect.fromLTWH(16, 15, 1808, 822), above: 255, below: 120, belowShare: .4);
+        final k = _scale = math.min(f.sx, f.sy);
+        Widget at(double l, double t, double r, double b, Widget child, {Key? key}) =>
+            Positioned.fromRect(key: key, rect: f.rect(Rect.fromLTRB(l, t, r, b)), child: child);
+        Widget image(String file) => Image.asset('$_dir/$file.webp',
+            fit: BoxFit.fill, filterQuality: FilterQuality.medium, excludeFromSemantics: true);
+        Widget fit(Widget child, [Alignment to = Alignment.center]) =>
+            Align(alignment: to, child: FittedBox(fit: BoxFit.scaleDown, child: child));
+        Widget goods(ProductDefinition p) => FittedBox(child: AisleProduct(p, size: 150));
+        TextStyle ink(double size) => pictureType(size * k, color: _ink);
+        Widget count(int v, String what, double l, double r) => at(
+            l, 52, r, 100,
+            Semantics(label: '$v $what', excludeSemantics: true, child: fit(Text('$v', style: ink(39)))));
+
+        // Up to three lie as in the picture; more move closer together.
+        final rowPitch = math.min(106.0, 352 / need);
+        final platePitch = math.min(146.0, 500 / math.max(need, onPlate.length));
+        final plateSize = math.min(158.0, platePitch * 1.25);
+
+        return Stack(clipBehavior: Clip.hardEdge, children: [
+          Positioned.fromRect(rect: f.scene, child: image('scene')),
+
+          // ---------------- CUSTOMER, behind the button
+          at(
+            customer.characterId == 'milo' ? 1326 : 1382, customer.characterId == 'milo' ? 244 : 292, 1634, 641,
+            Shopper(characterId: customer.characterId, variant: customer.variant, happy: done),
+          ),
+
+          // ---------------- TOP BAR
+          at(62, 22, 168, 127, PictureButton(asset: '$_dir/home.webp', label: 'Home', onTap: widget.onHome)),
+          at(298, 46, 612, 108,
+              fit(Text((widget.title ?? 'Weighing Scale').replaceFirst('  (', '\n('), textAlign: TextAlign.center, style: ink(39)))),
+          at(1148, 19, 1260, 128, PictureButton(asset: '$_dir/help.webp', label: 'Help me', onTap: c.weighHelp)),
+          count(progress.coins, 'coins', 1362, 1440),
+          count(progress.stars, 'stars', 1554, 1628),
+
+          // ---------------- WHAT TO WEIGH
+          at(160, 162, kinds.length > 1 ? 400 : 620, 214, fit(Text(done ? 'All done!' : 'Weigh these:', style: ink(38)), Alignment.centerLeft)),
+          if (kinds.length > 1)
+            for (final (i, id) in kinds.indexed)
+              at(
+                632 - (kinds.length - i) * 66, 156, 632 - (kinds.length - i) * 66 + 62, 218,
+                key: ValueKey('kind_$id'),
+                _Kind(
+                  product: s.catalog[id],
+                  selected: id == current,
+                  done: w8.weighed.containsKey(id),
+                  onTap: () {
+                    if (w8.onScale.isNotEmpty && id != current) {
+                      GentleHint.show(context, 'Weigh one kind of fruit or vegetable at a time.', ref: ref);
+                    }
+                    setState(() => _picked = id);
+                  },
                 ),
               ),
-            if (!junior && w8.labels.length >= 2) ...[
-              SizedBox(height: 8 * u),
-              Builder(builder: (context) {
-                final heavy = w8.labels.reduce((a, b) => a.grams >= b.grams ? a : b);
-                final light = w8.labels.reduce((a, b) => a.grams <= b.grams ? a : b);
-                return Text(
-                    'Heaviest: ${s.catalog[heavy.productId].nameFor(2)}\nLightest: ${s.catalog[light.productId].nameFor(2)}',
-                    style: context.ts(28, color: Palette.darkGreen));
-              }),
-            ],
-          ]),
-        ),
-        // The scale
-        Expanded(
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            DragTarget<String>(
-              onAcceptWithDetails: (d) => _place(d.data, null),
-              builder: (_, cand, _) => SizedBox(
-                key: _scaleKey,
-                width: 600 * u,
-                height: 520 * u,
-                child: Stack(children: [
-                  Positioned.fill(
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: grams.toDouble()),
-                      duration: const Duration(milliseconds: 600),
-                      builder: (_, g, _) => CustomPaint(
-                        painter: ScalePainter(
-                          fill: target == 0 ? 0 : g / target,
-                          display: ProduceScaleService.format(g.round()),
-                          target: junior ? null : (target == 0 ? null : 1),
-                          showNumbers: !junior,
+          for (var i = 0; i < need; i++)
+            at(
+              206 + i * rowPitch - 49, 218, 206 + i * rowPitch + 49, 316,
+              AnimatedOpacity(
+                opacity: i >= need - placed ? .25 : 1,
+                duration: const Duration(milliseconds: 200),
+                child: weighed != null || i >= need - placed
+                    ? goods(product)
+                    : Semantics(
+                        button: true,
+                        label: 'Weigh ${product.name}',
+                        excludeSemantics: true,
+                        child: Draggable<String>(
+                          data: current,
+                          dragAnchorStrategy: pointerDragAnchorStrategy,
+                          feedback: FractionalTranslation(
+                              translation: const Offset(-.5, -.5), child: AisleProduct(product, size: 140 * k)),
+                          childWhenDragging: Opacity(opacity: .3, child: goods(product)),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (d) => _place(current, d.globalPosition),
+                            child: goods(product),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  // Produce sitting on the plate
-                  Positioned(
-                    left: 40 * u,
-                    right: 40 * u,
-                    top: 40 * u,
-                    height: 160 * u,
-                    child: Center(
-                      child: Wrap(alignment: WrapAlignment.center, children: [
-                        for (final e in onScale.entries)
-                          for (var i = 0; i < e.value; i++)
-                            GestureDetector(
-                              onTap: () => c.takeOffScale(e.key),
-                              child: ProductArt(s.catalog[e.key], size: 80 * u),
-                            ),
-                      ]),
-                    ),
-                  ),
-                  // Big weigh button area over the painted red button
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 8 * u,
-                    child: Center(
-                      child: SketchButton(label: 'Weigh', icon: SketchIconType.scale, color: Palette.tomato, sound: Sfx.scale, onTap: _weigh),
-                    ),
-                  ),
-                  if (cand.isNotEmpty) Positioned.fill(child: Container(color: Palette.sun.withValues(alpha: .15))),
-                ]),
               ),
             ),
-            if (current != null && !junior)
-              Text('Target: ${ProduceScaleService.format(target)} for ${trolley.quantityOf(current)} ${s.catalog[current].nameFor(trolley.quantityOf(current)).toLowerCase()}',
-                  style: context.ts(32)),
-          ]),
-        ),
-        // Customer + done
-        SizedBox(
-          width: context.screen.width * .2,
-          child: Column(children: [
-            const Spacer(),
-            CustomerAvatar(characterId: customer.characterId, variant: customer.variant,
-                pose: allDone ? CustomerPose.happy : CustomerPose.waiting, height: 280 * u),
-            SizedBox(height: 12 * u),
-            SketchButton(
-              label: 'Next',
-              icon: SketchIconType.arrowRight,
-              color: Palette.green,
-              enabled: allDone,
-              onTap: () {
-                if (!c.finishWeighing()) GentleHint.show(context, 'Weigh everything first!', ref: ref);
-              },
+          at(
+            516, 226, 622, 308,
+            weighed == null
+                ? fit(Text('× $need', style: ink(62)))
+                : _Label(junior ? 'Done!' : _kg(weighed), key: ValueKey('label_$current')),
+          ),
+
+          // ---------------- CRATE of the same produce
+          for (final x in [240.0, 344.0, 448.0]) at(x - 48, 468, x + 48, 564, goods(product)),
+          at(280, 374, 446, 524, image('sign')),
+          at(322, 397, 404, 473, goods(product)),
+          for (final x in [235.0, 330.0, 432.0]) at(x - 53, 484, x + 53, 590, goods(product)),
+          at(
+            160, 520, 528, 692,
+            Semantics(
+              label: 'Crate of ${product.nameFor(2).toLowerCase()}',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => _place(current, d.globalPosition),
+                child: image('crate'),
+              ),
             ),
-            SizedBox(height: 20 * u),
-          ]),
-        ),
-      ]),
+          ),
+
+          // ---------------- SCALE
+          at(
+            660, 186, 1266, 548,
+            DragTarget<String>(
+              onAcceptWithDetails: (d) => _place(d.data, null),
+              builder: (_, cand, _) => AnimatedOpacity(
+                opacity: cand.isEmpty ? 0 : 1,
+                duration: const Duration(milliseconds: 150),
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(center: Alignment(0, -.2), radius: .8, colors: [Color(0x99FFF25A), Color(0x00FFF25A)]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          at(760, 220, 1200, 350, IgnorePointer(key: _plateKey, child: const SizedBox.expand())),
+          for (final (i, id) in onPlate.indexed)
+            at(
+              979 + (i - (onPlate.length - 1) / 2) * platePitch - plateSize / 2, 354 - plateSize,
+              979 + (i - (onPlate.length - 1) / 2) * platePitch + plateSize / 2, 354,
+              Semantics(
+                button: true,
+                label: 'Take off ${s.catalog[id].name}',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => c.takeOffScale(id),
+                  child: goods(s.catalog[id]),
+                ),
+              ),
+            ),
+          at(
+            800, 446, 1126, 528,
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: s.scale.currentGrams(w8).toDouble()),
+              duration: const Duration(milliseconds: 600),
+              // Younger children count pieces instead of reading weights.
+              builder: (_, g, _) => fit(Text(junior ? '$placed / $need' : _kg(g),
+                  style: pictureType(66 * k, color: const Color(0xFF6BFF1E), weight: 500))),
+            ),
+          ),
+          at(765, 549, 1161, 667,
+              Breathe(on: ready, child: PictureButton(asset: '$_dir/weigh.webp', label: 'Weigh', sound: Sfx.scale, onTap: _weigh))),
+          at(
+            690, 722, 1236, 776,
+            Center(
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: const Color(0xFF5A1BA8),
+                  shape: StadiumBorder(side: BorderSide(color: const Color(0xFFFFF3DE), width: 4 * k)),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 26 * k, vertical: 8 * k),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown, child: Text(tip(), style: pictureType(29 * k, color: Colors.white))),
+                ),
+              ),
+            ),
+          ),
+
+          // ---------------- NEXT, glowing once everything has a label
+          at(
+            1356, 649, 1691, 767,
+            Breathe(
+              on: done,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: const StadiumBorder(),
+                  shadows: [
+                    if (done) ...[
+                      BoxShadow(color: const Color(0xFFFFD400), blurRadius: 14 * k, spreadRadius: 14 * k),
+                      BoxShadow(color: const Color(0xFFFFF7A0), spreadRadius: 9 * k),
+                    ],
+                  ],
+                ),
+                child: PictureButton(asset: '$_dir/next.webp', label: 'Next', onTap: _next),
+              ),
+            ),
+          ),
+
+          // ---------------- A HAND TO SHOW THE WAY
+          if (done)
+            at(1610, 690, 1720, 800, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k))))
+          else if (ready)
+            at(1080, 590, 1190, 700, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k))))
+          else if (w8.onScale.isEmpty && w8.weighed.isEmpty)
+            Positioned.fromRect(
+              rect: f.rect(const Rect.fromLTWH(200, 270, 110, 110)),
+              child: IgnorePointer(child: TutorialHand(size: 110 * k, drag: Offset(700 * f.sx, 10 * f.sy))),
+            ),
+        ]);
+      }),
     );
   }
 }
 
+/// A small round button for one kind of produce, ticked off once weighed.
+class _Kind extends StatelessWidget {
+  const _Kind({required this.product, required this.selected, required this.done, required this.onTap});
+  final ProductDefinition product;
+  final bool selected, done;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: selected,
+        label: '${product.nameFor(2)}${done ? ', weighed' : ''}',
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: LayoutBuilder(
+            builder: (context, b) => DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done ? const Color(0xFFBDEFA0) : (selected ? const Color(0xFFFFE680) : Colors.white),
+                border: Border.all(
+                    color: done ? const Color(0xFF2E9E1F) : (selected ? const Color(0xFFFF9A00) : const Color(0xFFCDB2D6)),
+                    width: b.maxWidth * .06),
+              ),
+              child: Center(child: AisleProduct(product, size: b.biggest.shortestSide * .7)),
+            ),
+          ),
+        ),
+      );
+}
+
+/// The sticker the scale prints, popping in where the amount was.
 class _Label extends StatelessWidget {
-  const _Label({required this.text});
+  const _Label(this.text, {super.key});
   final String text;
+
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
         duration: const Duration(milliseconds: 420),
         curve: Curves.easeOutBack,
-        builder: (_, t, child) => Transform.translate(offset: Offset(0, (1 - t) * 20), child: Opacity(opacity: t.clamp(0, 1), child: child)),
-        child: SketchPanel(
-          color: Palette.sun,
-          padding: EdgeInsets.symmetric(horizontal: 12 * context.u, vertical: 4 * context.u),
-          child: Text(text, style: context.ts(30)),
+        builder: (_, t, child) => Transform.scale(scale: .4 + .6 * t, child: child),
+        child: FittedBox(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFE24D),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE07B00), width: 3),
+            ),
+            child: Text(text, style: pictureType(28, color: _ink)),
+          ),
         ),
       );
 }

@@ -8,10 +8,10 @@ import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/sketch_ui.dart';
 import '../../checkout/domain/checkout.dart';
 import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
+import '../../customers/presentation/shopper.dart';
 import '../../game/application/game_controller.dart';
 import '../../products/domain/entities/product_definition.dart';
-import '../../shopping/presentation/aisle_art.dart' show AisleProduct, BrightArt;
+import '../../shopping/presentation/aisle_art.dart' show AisleProduct;
 import '../domain/bagging.dart';
 
 /// Artwork cut by tools/build_bag_art.py; rects below are in pixels of the
@@ -40,7 +40,7 @@ class _BaggingSceneState extends ConsumerState<BaggingScene> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     for (final n in [
-      'scene', 'panda', 'home', 'help', 'mybag', //
+      'scene', 'home', 'help', 'mybag', //
       for (final g in BagGroup.values) ...[_bagFile(g), '${_bagFile(g)}_front'],
     ]) {
       precacheImage(AssetImage('$_dir/$n.webp'), context);
@@ -121,10 +121,11 @@ class _BaggingSceneState extends ConsumerState<BaggingScene> {
         final z = math.min(1.0, (n < 3 ? 423 : gap) / 392);
         double bagX(int i) => 784 + (i - (n - 1) / 2) * gap;
 
-        // Cards keep the picture's size up to five, then shrink to stay in the tray.
+        // Cards keep the picture's size up to five and shrink for longer orders. The
+        // whole order sets the size, so they never grow while packing.
         const trayL = 200.0, trayR = 1550.0;
         final m = waiting.length;
-        final pitch = m == 0 ? 0.0 : math.min(247.0, (trayR - trayL) / m);
+        final pitch = math.min(247.0, (trayR - trayL) / b.units.length);
         final cardW = math.max(math.min(194.0, pitch - 8), 66.0);
         double cardX(int i) => (trayL + trayR) / 2 + (i - (m - 1) / 2) * pitch;
 
@@ -135,25 +136,10 @@ class _BaggingSceneState extends ConsumerState<BaggingScene> {
           Positioned.fromRect(rect: f.scene, child: image('scene')),
 
           // ---------------- CUSTOMER, behind the button
-          if (customer.characterId == 'milo')
-            at(1424, 330, 1688, 641, image('panda'))
-          else
-            at(
-              1440, 345, 1690, 641,
-              customer.characterId == 'bella'
-                  ? Image.asset('assets/images/briefing/bella.webp',
-                      alignment: Alignment.bottomCenter, filterQuality: FilterQuality.medium)
-                  : FittedBox(
-                      alignment: Alignment.bottomCenter,
-                      child: BrightArt(
-                        child: CustomerAvatar(
-                            characterId: customer.characterId,
-                            variant: customer.variant,
-                            pose: done ? CustomerPose.thankful : CustomerPose.waiting,
-                            height: 300),
-                      ),
-                    ),
-            ),
+          at(
+            1412, customer.characterId == 'milo' ? 326 : 345, 1692, 650,
+            Shopper(characterId: customer.characterId, variant: customer.variant, happy: done, pose: done ? CustomerPose.thankful : null),
+          ),
 
           // ---------------- TOP BAR
           at(62, 24, 163, 125, PictureButton(asset: '$_dir/home.webp', label: 'Home', onTap: widget.onHome)),
@@ -228,8 +214,8 @@ class _BaggingSceneState extends ConsumerState<BaggingScene> {
           ],
 
           // ---------------- HAND OVER
-          at(1422, 638, 1784, 778, _Pulse(on: done, child: _HandOver(done: done, packed: b.units.length - m, total: b.units.length, scale: k, onTap: _handOver))),
-          if (done) at(1690, 690, 1800, 800, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k)))),
+          at(1422, 638, 1784, 778, Breathe(on: done, child: _HandOver(done: done, packed: b.units.length - m, total: b.units.length, scale: k, onTap: _handOver))),
+          if (done) at(1650, 690, 1760, 800, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k)))),
         ]);
       }),
     );
@@ -262,43 +248,6 @@ class _HandOver extends StatelessWidget {
           ),
         ),
       ]);
-}
-
-/// Breathes gently while [on], to say "press me".
-class _Pulse extends StatefulWidget {
-  const _Pulse({required this.on, required this.child});
-  final bool on;
-  final Widget child;
-  @override
-  State<_Pulse> createState() => _PulseState();
-}
-
-class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
-
-  void _sync() => widget.on ? _c.repeat(reverse: true) : _c.reset();
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(_Pulse old) {
-    super.didUpdateWidget(old);
-    if (old.on != widget.on) _sync();
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      ScaleTransition(scale: _c.drive(Tween(begin: 1.0, end: 1.05).chain(CurveTween(curve: Curves.easeInOut))), child: widget.child);
 }
 
 /// One item on the tray. Everything inside is sized from the card, so tags

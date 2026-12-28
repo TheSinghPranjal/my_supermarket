@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_supermarket/features/payment/domain/payment.dart';
 import 'package:my_supermarket/app/app.dart';
 import 'package:my_supermarket/app/router.dart';
+import 'package:my_supermarket/features/checkout/presentation/checkout_scene.dart';
 import 'package:my_supermarket/features/game/application/game_controller.dart';
 import 'package:my_supermarket/features/game/presentation/run_screen.dart';
 import 'package:my_supermarket/features/missions/domain/mission.dart';
@@ -12,6 +13,7 @@ import 'package:my_supermarket/features/missions/presentation/mission_briefing.d
 import 'package:my_supermarket/features/missions/presentation/mission_select_screen.dart';
 import 'package:my_supermarket/features/progression/domain/store_progress.dart';
 import 'package:my_supermarket/features/shopping/presentation/aisle_scene.dart';
+import 'package:my_supermarket/shared/widgets/celebration.dart';
 
 import '../helpers.dart';
 
@@ -31,8 +33,8 @@ Future<ProviderContainer> pumpApp(WidgetTester tester, Size size, {String at = '
   return c;
 }
 
-/// Plays everything before [level], then that level up to the packing step.
-void reachBagging(SupermarketGameController ctl, int level) {
+/// Plays everything before [level], then that level up to [step].
+void reach(SupermarketGameController ctl, int level, [MissionActivity step = MissionActivity.bag]) {
   for (final m in services.missions.missions.where((m) => m.number < level)) {
     if (ctl.state.progress.hasCompleted(m.number)) continue;
     ctl.startMission(m.missionId);
@@ -40,7 +42,7 @@ void reachBagging(SupermarketGameController ctl, int level) {
     ctl.clearFinishedRun();
   }
   ctl.startMission(services.missions.byNumber(level).missionId);
-  while (ctl.run!.step!.activity != MissionActivity.bag) {
+  while (ctl.run!.step!.activity != step) {
     playOneStep(ctl);
   }
 }
@@ -195,6 +197,8 @@ void main() {
     await tester.dragFrom(milk, scanner - milk);
     await settle(tester);
     expect(ctl.run!.checkout!.allScanned, isTrue);
+    expect(find.byType(BarcodeStripe), findsNWidgets(2), reason: 'the scanned shopping stands on the belt');
+    expect(find.bySemanticsLabel(RegExp('^Scan ')), findsNothing, reason: 'but cannot be scanned twice');
 
     await tester.tap(find.bySemanticsLabel('Take payment'));
     await tester.pump(const Duration(milliseconds: 100));
@@ -202,10 +206,103 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('belt and tray: items keep their size while others leave', (tester) async {
+    final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
+    final ctl = c.read(gameControllerProvider.notifier);
+    reach(ctl, 10, MissionActivity.scan);
+    await settle(tester);
+    double size(String label) => tester.getSize(find.bySemanticsLabel(label)).width;
+
+    var before = size('Scan Cheese');
+    while (ctl.run!.checkout!.unscanned.length > 1) {
+      ctl.scanUnit(ctl.run!.checkout!.unscanned.firstWhere((u) => u.productId != 'cheese').unitId);
+      await settle(tester);
+      expect(size('Scan Cheese'), closeTo(before, .01));
+    }
+
+    reach(ctl, 73);
+    await settle(tester);
+    before = size('Bread Loaf');
+    for (final u in ctl.run!.bagging!.units.where((u) => u.productId != 'bread').toList()) {
+      ctl.placeInBag(u.unitId, services.bagging.suggestBag(ctl.run!.bagging!, u.unitId)!);
+    }
+    await settle(tester);
+    expect(size('Bread Loaf'), closeTo(before, .01));
+  });
+
+  testWidgets('level complete: stars land one by one under confetti', (tester) async {
+    final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
+    final ctl = c.read(gameControllerProvider.notifier);
+    ctl.startMission('m001');
+    playActiveRun(ctl);
+    await tester.pump();
+    final landed = <int>[];
+    final show = tester.widget<StarShow>(find.byType(StarShow));
+    expect(show.earned, ctl.run!.result!.stars);
+    expect(find.byType(Confetti), findsOneWidget);
+    await tester.pumpWidget(MaterialApp(
+      home: StarShow(
+        earned: 2,
+        stars: const [SizedBox(), SizedBox(), SizedBox()],
+        place: (i, star) => Positioned(left: i * 100, width: 90, height: 90, child: star),
+        onLand: (i, _) => landed.add(i),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(landed, [0]);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(landed, [0, 1]);
+    await tester.pump(const Duration(seconds: 2));
+    expect(landed, [0, 1], reason: 'the third star was not earned');
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+  });
+
+  testWidgets('weighing: produce goes on the scale, is weighed, then Next', (tester) async {
+    final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
+    final ctl = c.read(gameControllerProvider.notifier);
+    reach(ctl, 16, MissionActivity.weigh);
+    await settle(tester);
+    int onScale() => ctl.run!.weighing.onScale['apple'] ?? 0;
+
+    await tester.tap(find.bySemanticsLabel('Weigh Apple').first);
+    await settle(tester);
+    expect(onScale(), 1);
+    final from = tester.getCenter(find.bySemanticsLabel('Weigh Apple').first);
+    await tester.dragFrom(from, tester.getCenter(find.byWidgetPredicate((w) => w is DragTarget<String>)) - from);
+    await settle(tester);
+    expect(onScale(), 2);
+
+    await tester.tap(find.bySemanticsLabel('Weigh'));
+    await settle(tester);
+    expect(ctl.run!.weighing.weighed, isEmpty, reason: 'one apple is missing');
+    await tester.tap(find.bySemanticsLabel('Take off Apple').first);
+    await settle(tester);
+    expect(onScale(), 1);
+
+    // The crate hands out apples too.
+    await tester.tap(find.bySemanticsLabel('Crate of apples'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Crate of apples'));
+    await settle(tester);
+    expect(find.text('0.45 kg'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Next'));
+    await settle(tester);
+    expect(ctl.run!.step!.activity, MissionActivity.weigh, reason: 'not weighed yet');
+    await tester.tap(find.bySemanticsLabel('Weigh'));
+    await settle(tester);
+    expect(ctl.run!.weighing.weighed, {'apple': 450});
+    await tester.tap(find.bySemanticsLabel('Next'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctl.run!.step!.activity, isNot(MissionActivity.weigh));
+    await settle(tester);
+  });
+
   testWidgets('bagging: items are dragged to their bag, then handed over', (tester) async {
     final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
     final ctl = c.read(gameControllerProvider.notifier);
-    reachBagging(ctl, 10);
+    reach(ctl, 10);
     await settle(tester);
     Future<void> drag(String item, String bag) async {
       final from = tester.getCenter(find.bySemanticsLabel(item));
@@ -242,7 +339,7 @@ void main() {
     (const Size(1334, 750), 2.0, 0.0),
     (const Size(2048, 1536), 2.0, 0.0),
   ]) {
-    testWidgets('bagging: nothing overflows on ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+    testWidgets('weighing and bagging: nothing overflows on ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
       final c = await pumpApp(tester, size, at: '/play');
       final notch = FakeViewPadding(left: left * ratio, right: left * ratio, bottom: left == 0 ? 0 : 21 * ratio);
       tester.view
@@ -251,7 +348,19 @@ void main() {
         ..viewPadding = notch;
       final ctl = c.read(gameControllerProvider.notifier);
       for (final level in [10, 73, 103]) {
-        reachBagging(ctl, level);
+        if (level == 73) {
+          reach(ctl, level, MissionActivity.weigh); // three kinds
+          await settle(tester);
+          ctl.placeOnScale('potato');
+          await settle(tester);
+          ctl.weighHelp();
+          await settle(tester);
+          while (ctl.run!.step!.activity != MissionActivity.bag) {
+            playOneStep(ctl);
+          }
+        } else {
+          reach(ctl, level);
+        }
         await settle(tester);
         final screen = Offset.zero & size / ratio;
         for (final u in ctl.run!.bagging!.units) {

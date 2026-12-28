@@ -98,6 +98,26 @@ for l, t, r, b in ((600, 330, 772, 548), (470, 352, 600, 548), (406, 364, 472, 5
     k = k[None, :, None]
     a[t:b, l:r] = a[t:b, l:r] * (1 - k) + clear[t - 330:b - 330] * k
 
+# The cashier's hand, which waves: cut out, with the wall put back behind it.
+hand = [(265, 112), (282, 88), (328, 78), (372, 92), (386, 130), (386, 190), (416, 222), (436, 272), (462, 296), (452, 350), (424, 420), (392, 456),
+        (352, 466), (300, 474), (252, 468), (196, 424), (164, 372), (158, 310), (164, 240), (196, 192), (264, 180)]
+hand = [(970 + x / 5, 270 + y / 5) for x, y in hand]
+l, t, r, b = 996, 280, 1068, 370
+im = Image.fromarray(a[t:b, l:r].clip(0, 255).astype(np.uint8)).resize(((r - l) * 3, (b - t) * 3), Image.LANCZOS)
+m = Image.new('L', (im.width * 2, im.height * 2))
+ImageDraw.Draw(m).polygon([((x - l) * 6, (y - t) * 6) for x, y in hand], fill=255)
+im.putalpha(m.resize(im.size, Image.LANCZOS))
+save(im, 'thumb')
+m = Image.new('L', (a.shape[1], len(a)))
+dr = ImageDraw.Draw(m)
+dr.polygon(hand, fill=255)
+m = cv2.dilate(np.asarray(m), np.ones((23, 23), np.uint8))
+sleeve = Image.new('L', (a.shape[1], len(a)))
+ImageDraw.Draw(sleeve).polygon([(970 + x / 5, 270 + y / 5) for x, y in ((452, 262), (446, 300), (420, 400), (352, 478), (372, 540), (800, 700), (800, 0), (560, 0), (560, 250))], fill=255)
+m = np.where(np.asarray(sleeve) > 0, 0, m)
+k = cv2.GaussianBlur(m.astype(np.float32) / 255, (0, 0), 1)[..., None]
+a = a * (1 - k) + a[:, 984:989].mean(1, keepdims=True) * k
+
 # Behind the turtle: window, wall and floor, then the counter.
 sky = np.repeat(a[270:352, 556:562].mean(1, keepdims=True), 230, 1)
 mask = np.zeros((82, 230), np.float32)
@@ -128,6 +148,25 @@ for y in range(515, 546):
 # Counter front behind the blue button, which is not always there.
 hfill(a, 772, 634, 1222, 792, .8)
 
+# Two lamps from the picture of the finished checkout (assets/source/scan_done.png).
+lit = np.asarray(Image.open('assets/source/scan_done.png').convert('RGB')).astype(np.float32)
+yy, xx = np.mgrid[0:len(a), 0:a.shape[1]].astype(np.float32)
+for cx, cy, top_y in ((549, 156, 114), (1139, 122, 80)):
+    warm = cv2.GaussianBlur(np.clip((lit[..., 0] - lit[..., 2] + 6) / 34, 0, 1), (0, 0), .6)
+    warm = np.maximum(warm, np.clip((lit.min(-1) - 200) / 30, 0, 1))
+    r = np.hypot((xx - cx) / 58, (yy - cy) / 46)
+    k = np.zeros(a.shape[:2], np.float32)
+    k[:len(lit), :lit.shape[1]] = warm[:len(a), :a.shape[1]]
+    k *= (r < 1) & (yy > top_y)
+    halo = np.clip(1 - np.hypot((xx - cx) / 78, (yy - cy - 14) / 52), 0, 1)[..., None] ** 1.4 * .6
+    a = a * (1 - halo) + np.array([255, 236, 120]) * halo
+    if top_y < 100:  # its cord runs up over the awning
+        cord = np.clip(3.2 - np.abs(xx - cx), 0, 1) * (yy <= top_y + 6)
+        a = a * (1 - cord[..., None]) + np.array([92, 44, 34]) * cord[..., None]
+    b = np.zeros_like(a)
+    b[:len(lit), :lit.shape[1]] = lit[:len(a), :a.shape[1]]
+    a = a * (1 - k[..., None]) + b * k[..., None]
+
 core = a[Y0:Y1, X0:X1].copy()
 CH, CW, _ = core.shape
 leaves = np.asarray(Image.open('assets/source/leaves.png').convert('RGB')).astype(np.float32)
@@ -152,7 +191,7 @@ plate = np.concatenate([np.repeat(top[None], TOP, 0), core, down])
 hang = cv2.resize(leaves, None, fx=1.2, fy=1.2, interpolation=cv2.INTER_CUBIC)[::-1]
 k = cv2.GaussianBlur((cv2.resize(g, None, fx=1.2, fy=1.2)[::-1] > 127).astype(np.float32), (0, 0), .9)[..., None]
 h, w = hang.shape[:2]
-for y in range(TOP + 8 - h, -h, -45):
+for y in range(TOP + 66 - h, -h, -45):
     c, q = hang[max(-y, 0):], k[max(-y, 0):]
     y = max(y, 0)
     plate[y:y + len(c), :w] = plate[y:y + len(c), :w] * (1 - q) + c * q
@@ -163,5 +202,11 @@ for bottom, z in ((TOP + CH, 1.05), (TOP + CH + 40, 1.25), (TOP + CH + 80, 1.45)
     h, w = c.shape[:2]
     plate[bottom - h:bottom, :w] = plate[bottom - h:bottom, :w] * (1 - k) + c * k
     plate[bottom - h:bottom, CW - w:] = plate[bottom - h:bottom, CW - w:] * (1 - k[:, ::-1]) + c[:, ::-1] * k[:, ::-1]
+m = Image.new('L', (CW, len(plate)))  # leaves never cover the home button and title
+dr = ImageDraw.Draw(m)
+for l, t, r, b, rad in ((66, 26, 171, 130, 51), (180, 34, 600, 118, 40)):
+    dr.rounded_rectangle((l - X0, t - Y0 + TOP, r - X0, b - Y0 + TOP), rad, fill=255)
+k = cv2.GaussianBlur(np.asarray(m).astype(np.float32) / 255, (0, 0), .8)[TOP:TOP + CH, :, None]
+plate[TOP:TOP + CH] = plate[TOP:TOP + CH] * (1 - k) + core * k
 save(plate, 'scene')
 print('scene', plate.shape)

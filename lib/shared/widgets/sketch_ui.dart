@@ -451,8 +451,10 @@ class _BounceOnChangeState extends State<BounceOnChange> with SingleTickerProvid
 
 /// Animated tutorial hand that taps toward a spot.
 class TutorialHand extends StatefulWidget {
-  const TutorialHand({super.key, this.size = 110, this.drag = const Offset(0, 0)});
+  const TutorialHand({super.key, this.size = 110, this.drag = Offset.zero});
   final double size;
+
+  /// Where to carry something to; zero means "tap here".
   final Offset drag;
   @override
   State<TutorialHand> createState() => _TutorialHandState();
@@ -460,7 +462,14 @@ class TutorialHand extends StatefulWidget {
 
 class _TutorialHandState extends State<TutorialHand> with SingleTickerProviderStateMixin {
   late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+      AnimationController(vsync: this, duration: Duration(milliseconds: widget.drag == Offset.zero ? 1300 : 2300));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.disableAnimationsOf(context) ? _c.value = .3 : _c.repeat();
+  }
+
   @override
   void dispose() {
     _c.dispose();
@@ -469,17 +478,82 @@ class _TutorialHandState extends State<TutorialHand> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: AnimatedBuilder(
-          animation: _c,
-          builder: (_, child) {
-            final t = Curves.easeInOut.transform(_c.value);
-            final press = math.sin(_c.value * math.pi * 2).abs();
-            return Transform.translate(
-              offset: widget.drag * t + Offset(0, press * 8),
-              child: Opacity(opacity: _c.value > .9 ? (1 - _c.value) * 10 : 1, child: child),
-            );
-          },
-          child: SizedBox.square(dimension: widget.size, child: const CustomPaint(painter: HandPointerPainter())),
+        child: ExcludeSemantics(
+          child: SizedBox.square(
+            dimension: widget.size,
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (_, hand) {
+                final t = _c.value, size = widget.size;
+                double part(double a, double b, [Curve curve = Curves.easeInOut]) => curve.transform(((t - a) / (b - a)).clamp(0.0, 1.0));
+                // Reach in, press, (carry), let go, draw back.
+                final drags = widget.drag != Offset.zero;
+                final (press, release) = drags ? (.18, .74) : (.36, .56);
+                final down = part(press - .1, press) * (1 - part(release, release + .1));
+                final away = 1 - part(0, press - .06) + part(release + .08, 1);
+                final carried = drags ? widget.drag * part(press + .04, release - .03) : Offset.zero;
+                final fade = drags ? part(0, .08) * (1 - part(.9, 1)) : 1.0;
+                final tip = Offset(size * .47, size * .08);
+                return Stack(clipBehavior: Clip.none, children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _TapRings(tip, size * .42, [
+                        (Offset.zero, part(press, press + .3, Curves.easeOut)),
+                        if (drags) (widget.drag, part(release, release + .24, Curves.easeOut)),
+                      ]),
+                    ),
+                  ),
+                  Positioned(
+                    left: tip.dx - size * .13,
+                    top: tip.dy - size * .06,
+                    width: size,
+                    height: size * .954,
+                    child: Transform.translate(
+                      offset: carried + Offset(size * .16, size * .2) * away,
+                      child: Transform.rotate(
+                        angle: -.12 * down + .1 * away,
+                        alignment: const Alignment(.8, .9),
+                        child: Transform.scale(
+                          scale: 1 - .1 * down,
+                          alignment: const Alignment(-.74, -.88),
+                          child: Opacity(opacity: fade, child: hand),
+                        ),
+                      ),
+                    ),
+                  ),
+                ]);
+              },
+              child: Image.asset('assets/images/people/glove.webp',
+                  fit: BoxFit.fill, filterQuality: FilterQuality.medium, excludeFromSemantics: true),
+            ),
+          ),
         ),
       );
+}
+
+/// Rings that spread from the fingertip when the hand presses or lets go.
+class _TapRings extends CustomPainter {
+  const _TapRings(this.tip, this.radius, this.rings);
+  final Offset tip;
+  final double radius;
+  final List<(Offset, double)> rings;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final (at, t) in rings) {
+      if (t <= 0 || t >= 1) continue;
+      for (final (color, width) in [(Colors.white, .2), (const Color(0xFFFFC400), .11)]) {
+        canvas.drawCircle(
+            tip + at,
+            radius * (.2 + .8 * t),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = radius * width * (1 - t * .5)
+              ..color = color.withValues(alpha: 1 - t));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TapRings old) => true;
 }

@@ -133,3 +133,40 @@ class OutlinedText extends StatelessWidget {
     ]);
   }
 }
+
+/// Breathes gently while [on], to say "press me".
+class Breathe extends StatefulWidget {
+  const Breathe({super.key, required this.on, required this.child});
+  final bool on;
+  final Widget child;
+  @override
+  State<Breathe> createState() => _BreatheState();
+}
+
+class _BreatheState extends State<Breathe> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+
+  void _sync() => widget.on ? _c.repeat(reverse: true) : _c.reset();
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(Breathe old) {
+    super.didUpdateWidget(old);
+    if (old.on != widget.on) _sync();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ScaleTransition(scale: _c.drive(Tween(begin: 1.0, end: 1.05).chain(CurveTween(curve: Curves.easeInOut))), child: widget.child);
+}
