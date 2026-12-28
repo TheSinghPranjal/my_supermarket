@@ -6,25 +6,23 @@ import '../../../app/theme.dart';
 import '../../../core/audio/audio_manager.dart';
 import '../../../core/sketch/palette.dart';
 import '../../../core/sketch/sketch.dart';
-import '../../../shared/art/deco_art.dart';
 import '../../../shared/art/scene_art.dart';
 import '../../../shared/widgets/scene.dart';
 import '../../../shared/widgets/sketch_icons.dart';
 import '../../../shared/widgets/sketch_ui.dart';
 import '../../bagging/presentation/bagging_scene.dart';
 import '../../checkout/presentation/checkout_scene.dart';
-import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
 import '../../delivery/presentation/delivery_scene.dart';
 import '../../minigames/presentation/minigames.dart';
 import '../../missions/domain/mission.dart';
 import '../../payment/presentation/payment_scene.dart';
-import '../../progression/data/progression_data.dart';
 import '../../shelves/presentation/restock_scene.dart';
 import '../../shopping/presentation/aisle_scene.dart';
 import '../../weighing/presentation/weighing_scene.dart';
 import '../application/game_controller.dart';
-import '../domain/game_state.dart';
+import 'reward_scene.dart';
+
+export 'reward_scene.dart';
 
 /// Hosts the active mission / free-play run and shows the scene for the
 /// current step. The run lives in the controller, so leaving and coming
@@ -159,182 +157,4 @@ class TaskScene extends ConsumerWidget {
         MissionActivity.flowers => Palette.mint,
         _ => Palette.cheese,
       };
-}
-
-/// End of a run: happy customer, coins, stars, sticker and badges.
-class RewardScene extends ConsumerStatefulWidget {
-  const RewardScene({super.key, required this.run});
-  final MissionRun run;
-  @override
-  ConsumerState<RewardScene> createState() => _RewardSceneState();
-}
-
-class _RewardSceneState extends ConsumerState<RewardScene> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final audio = ref.read(audioProvider);
-      audio.play(Sfx.thanks);
-      Future.delayed(const Duration(milliseconds: 500), () => audio.play(Sfx.success));
-      audio.say('Thank you! You are a super shop manager!');
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final u = context.u;
-    final s = ref.watch(gameServicesProvider);
-    final completed = ref.watch(gameControllerProvider.select((g) => g.progress.completedNumbers));
-    final r = widget.run.result ?? const RunResult(coins: 0, stars: 0);
-    final mission = widget.run.missionId == null ? null : s.missions.byId(widget.run.missionId!);
-    final customers = {for (final o in widget.run.orders) o.customerId}.toList();
-    final next = mission == null ? null : s.missions.nextMission(completed);
-    final c = ref.read(gameControllerProvider.notifier);
-
-    return SceneScaffold(
-      background: const PaperPainter(tint: Palette.sun, key: 'reward'),
-      title: mission == null ? 'Shopping done!' : 'Level ${mission.number} complete!',
-      child: Row(children: [
-        Expanded(
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (final id in customers.take(3))
-              Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                if (id == customers.first) SpeechBubble(child: Text('Thank you so much!', style: context.ts(34))),
-                CustomerAvatar(characterId: s.customers[id].characterId, variant: s.customers[id].variant,
-                    pose: CustomerPose.thankful, height: 360 * u),
-              ]),
-          ]),
-        ),
-        SizedBox(
-          width: context.screen.width * .45,
-          child: Center(
-            child: SketchPanel(
-              padding: EdgeInsets.all(26 * u),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  for (var i = 0; i < 3; i++)
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: 1),
-                      duration: Duration(milliseconds: 500 + i * 250),
-                      curve: Curves.elasticOut,
-                      builder: (_, t, child) => Transform.scale(scale: t, child: child),
-                      child: SizedBox.square(
-                        dimension: 110 * u,
-                        child: CustomPaint(painter: StarIconPainter(filled: mission == null || i < r.stars)),
-                      ),
-                    ),
-                ]),
-                SizedBox(height: 10 * u),
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  SizedBox.square(dimension: 60 * u, child: const CustomPaint(painter: CoinIconPainter())),
-                  SizedBox(width: 8 * u),
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: TweenAnimationBuilder<int>(
-                        tween: IntTween(begin: 0, end: r.coins),
-                        duration: const Duration(milliseconds: 1200),
-                        builder: (_, v, _) => Text('+$v Happy Coins', style: context.ts(50)),
-                      ),
-                    ),
-                  ),
-                ]),
-                if (r.sticker != null) ...[
-                  SizedBox(height: 10 * u),
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    Flexible(child: Text('New sticker! ', style: context.ts(36, color: Palette.tomato))),
-                    StickerView(stickerId: r.sticker!, size: 120 * u),
-                  ]),
-                ],
-                for (final b in r.badges)
-                  Builder(builder: (context) {
-                    final def = badgeDefs.where((d) => d.id == b).firstOrNull;
-                    if (def == null) return const SizedBox.shrink();
-                    return Row(mainAxisSize: MainAxisSize.min, children: [
-                      SizedBox.square(dimension: 70 * u, child: CustomPaint(painter: BadgeMedalPainter(def.color))),
-                      Flexible(child: Text(' Badge: ${def.name}', maxLines: 2, style: context.ts(32))),
-                    ]);
-                  }),
-                for (final d in r.departments)
-                  Text('New department open: ${s.departments[d].name}!', textAlign: TextAlign.center, style: context.ts(34, color: Palette.darkGreen)),
-                SizedBox(height: 20 * u),
-                Wrap(spacing: 14 * u, runSpacing: 10 * u, alignment: WrapAlignment.center, children: [
-                  SketchButton(
-                    label: 'Home',
-                    icon: SketchIconType.home,
-                    size: .85,
-                    onTap: () {
-                      c.clearFinishedRun();
-                      context.go('/');
-                    },
-                  ),
-                  if (next != null && !completed.contains(next.number))
-                    SketchButton(
-                      label: 'Next level',
-                      icon: SketchIconType.play,
-                      color: Palette.green,
-                      onTap: () {
-                        c.clearFinishedRun();
-                        c.startMission(next.missionId);
-                      },
-                    ),
-                  if (mission == null)
-                    SketchButton(
-                      label: 'Shop again',
-                      icon: SketchIconType.trolley,
-                      color: Palette.sky,
-                      onTap: () {
-                        c.clearFinishedRun();
-                        context.go('/free');
-                      },
-                    ),
-                ]),
-              ]),
-            ),
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
-/// A sticker: the customer's portrait in a round die-cut frame.
-class StickerView extends ConsumerWidget {
-  const StickerView({super.key, required this.stickerId, this.size = 140, this.earned = true});
-  final String stickerId;
-  final double size;
-  final bool earned;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final customerId = stickerId.replaceFirst('thanks_', '');
-    final s = ref.watch(gameServicesProvider);
-    final customer = s.customers.exists(customerId) ? s.customers[customerId] : null;
-    return SizedBox.square(
-      dimension: size,
-      child: Stack(alignment: Alignment.center, children: [
-        Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: earned ? Palette.white : Palette.beige,
-            border: Border.all(color: earned ? Palette.cheese : Palette.grey, width: size * .05),
-            boxShadow: const [BoxShadow(color: Palette.paperShadow, blurRadius: 6, offset: Offset(2, 3))],
-          ),
-        ),
-        if (customer != null)
-          ClipOval(
-            child: Opacity(
-              opacity: earned ? 1 : .25,
-              child: Padding(
-                padding: EdgeInsets.only(top: size * .1),
-                child: CustomerAvatar(
-                    characterId: customer.characterId, variant: customer.variant,
-                    pose: CustomerPose.happy, height: size * 1.1, animate: false),
-              ),
-            ),
-          ),
-        if (!earned) SizedBox.square(dimension: size * .4, child: const CustomPaint(painter: LockPainter())),
-      ]),
-    );
-  }
 }

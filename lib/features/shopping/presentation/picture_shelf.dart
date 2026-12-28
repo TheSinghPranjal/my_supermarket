@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,7 +14,26 @@ import '../../shelves/presentation/department_view.dart' show SlotRef;
 import 'aisle_art.dart';
 
 /// Inside of the shelf unit in the picture.
-const shelfInside = Rect.fromLTRB(528, 227, 1314, 672);
+const shelfInside = Rect.fromLTRB(505, 248, 1303, 652);
+
+/// The shelf unit leans, so its inside is a little wider at the foot.
+class ShelfClipper extends CustomClipper<Path> {
+  const ShelfClipper();
+  static const _edge = [(533.0, 248.0), (1276.0, 248.0), (1286.0, 555.0), (1299.0, 575.0), (1299.0, 652.0), (510.0, 652.0), (510.0, 575.0), (523.0, 555.0)];
+
+  @override
+  Path getClip(Size size) => Path()
+    ..addPolygon([
+      for (final (x, y) in _edge)
+        Offset((x - shelfInside.left) / shelfInside.width * size.width, (y - shelfInside.top) / shelfInside.height * size.height),
+    ], true);
+
+  @override
+  bool shouldReclip(ShelfClipper old) => false;
+}
+
+/// Room below a crate for its number.
+const _under = 16.0;
 
 /// One department on the picture's wooden shelves, every crate tappable.
 class PictureShelf extends ConsumerStatefulWidget {
@@ -44,7 +65,8 @@ class PictureShelf extends ConsumerStatefulWidget {
 }
 
 class _PictureShelfState extends ConsumerState<PictureShelf> with SingleTickerProviderStateMixin {
-  late final _door = AnimationController(vsync: this, duration: const Duration(milliseconds: 380));
+  late final _door = AnimationController(vsync: this, duration: const Duration(milliseconds: 380),
+      value: _freezer ? 0 : 1); // the fridge stands open, like in the picture
 
   bool get _freezer => widget.department.fixture == DepartmentFixture.freezer;
   bool get _hasDoor => _freezer || widget.department.fixture == DepartmentFixture.fridge;
@@ -65,7 +87,7 @@ class _PictureShelfState extends ConsumerState<PictureShelf> with SingleTickerPr
     final d = widget.department;
     final shelves = ref.watch(gameControllerProvider.select((s) => [for (final id in d.shelfIds) s.shelves[id]!]));
     // Where crates stand, in picture pixels: row tops and bottoms.
-    final rows = shelves.length > 2 ? const [(228.0, 366.0), (392.0, 511.0), (537.0, 657.0)] : const [(228.0, 437.0), (464.0, 657.0)];
+    final rows = shelves.length > 2 ? const [(256.0, 369.0), (399.0, 497.0), (527.0, 625.0)] : const [(262.0, 441.0), (476.0, 626.0)];
     return LayoutBuilder(builder: (context, box) {
       final kx = box.maxWidth / shelfInside.width, ky = box.maxHeight / shelfInside.height;
       return Stack(children: [
@@ -75,7 +97,7 @@ class _PictureShelfState extends ConsumerState<PictureShelf> with SingleTickerPr
         ),
         for (var r = 0; r < shelves.length; r++)
           for (var i = 0; i < shelves[r].shelfSlots.length; i++)
-            _slot(shelves[r], i, rows[r], kx, ky),
+            _slot(shelves[r], i, r, rows, kx, ky),
         if (_hasDoor) ...[
           Positioned.fill(
             child: IgnorePointer(
@@ -106,10 +128,17 @@ class _PictureShelfState extends ConsumerState<PictureShelf> with SingleTickerPr
                   )
                 : Positioned(
                     right: 34 * kx,
-                    top: 8 * ky,
+                    top: 10 * ky,
                     child: GestureDetector(
                       onTap: _toggleDoor,
-                      child: _Pill(scale: ky * .6, child: Text('Close', style: pictureType(24 * ky))),
+                      child: _Pill(
+                        scale: ky * .72,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('Close', style: pictureType(27 * ky)),
+                          SizedBox(width: 6 * ky),
+                          Text('×', style: pictureType(34 * ky, color: const Color(0xFF9A4E12)).copyWith(height: .8)),
+                        ]),
+                      ),
                     ),
                   ),
           ),
@@ -118,24 +147,26 @@ class _PictureShelfState extends ConsumerState<PictureShelf> with SingleTickerPr
     });
   }
 
-  Widget _slot(Shelf shelf, int i, (double, double) row, double kx, double ky) {
-    const five = [619.0, 777.0, 932.0, 1086.0, 1235.0];
+  Widget _slot(Shelf shelf, int i, int r, List<(double, double)> rows, double kx, double ky) {
+    // Four to a shelf stand exactly where the picture has them.
+    const four = [[621.0, 814.0, 1005.0, 1195.0], [611.0, 811.0, 1012.0, 1207.0]];
     final n = shelf.shelfSlots.length;
-    final cell = n == 5 ? 150.0 : 760 / n;
-    final centre = n == 5 ? five[i] : 541 + cell * (i + .5);
-    final (top, bottom) = row;
+    final cell = 750 / n;
+    final centre = n == 4 && r < 2 ? four[r][i] : 529.5 + cell * (i + .5);
+    final (top, bottom) = rows[r];
+    final zoom = rows.length > 2 ? .9 : 1.0;
     final slot = shelf.shelfSlots[i];
     return Positioned(
       left: (centre - cell / 2 - shelfInside.left) * kx,
       width: cell * kx,
       top: (top - shelfInside.top) * ky,
       // The number hangs a little over the edge of the shelf.
-      height: (bottom - top + 11) * ky,
+      height: (bottom - top + _under * zoom) * ky,
       child: _Slot(
         shelf: shelf,
         index: i,
-        kx: kx,
-        ky: ky,
+        kx: kx * zoom,
+        ky: ky * zoom,
         highlight: widget.highlight.contains(slot.productId),
         showHand: widget.handOn == slot.productId,
         wiggle: widget.wiggles[slot.slotId] ?? 0,
@@ -173,8 +204,7 @@ class _Slot extends ConsumerWidget {
 
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth, h = box.maxHeight;
-      const under = 11.0; // room below the crate for the number
-      const lip = under + 31; // front edge of the crate
+      const lip = _under + 31; // front edge of the crate
 
       Widget goods;
       if (cut != null) {
@@ -206,11 +236,13 @@ class _Slot extends ConsumerWidget {
         goods = Positioned.fill(child: Opacity(opacity: .3, child: Stack(clipBehavior: Clip.none, children: [goods])));
       }
 
+      final tray = trayGoods.contains(slot.productId);
+      final wide = tray ? math.max(188.0, (cut?.$1 ?? 0) + 30) : 148.0;
       Widget crate(String file) => Positioned(
-            left: (w - 148 * kx) / 2,
-            width: 148 * kx,
-            height: 68 * ky,
-            bottom: (under - 2) * ky,
+            left: (w - wide * kx) / 2,
+            width: wide * kx,
+            height: (tray ? 65 : 68) * ky,
+            bottom: (_under - 2) * ky,
             child: Image.asset('$aisleDir/$file.webp',
                 fit: BoxFit.fill, filterQuality: FilterQuality.medium, excludeFromSemantics: true),
           );
@@ -218,7 +250,7 @@ class _Slot extends ConsumerWidget {
       Widget content = Wiggle(
         trigger: wiggle,
         child: Stack(clipBehavior: Clip.none, children: [
-          crate('crate'),
+          crate(tray ? 'tray' : 'crate'),
           goods,
           if (cut == null) crate('crate_front'),
         ]),
@@ -266,9 +298,9 @@ class _Slot extends ConsumerWidget {
                     _ => null,
                   },
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: 26 * ky),
+                    constraints: BoxConstraints(minWidth: 34 * ky),
                     child: Text(stocked ? '${slot.quantity}' : 'Empty',
-                        textAlign: TextAlign.center, style: pictureType((stocked ? 27 : 20) * ky)),
+                        textAlign: TextAlign.center, style: pictureType((stocked ? 30 : 20) * ky)),
                   ),
                 ),
               ),

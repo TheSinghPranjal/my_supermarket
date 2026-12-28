@@ -23,7 +23,12 @@ python3 tools/generate_audio.py              # regenerates the original sound ef
 | Area | Where |
 |---|---|
 | Sketch art toolkit (pencil lines, watercolour washes, picture cache) | `lib/core/sketch/` |
-| Shopping aisle picture, cut from `assets/source/aisle.png` | `tools/build_aisle_art.py` → `assets/images/aisle/` |
+| Shop backdrop, shelves and buttons, cut from `assets/source/bakery.png` | `tools/build_shop_art.py` → `assets/images/aisle/` |
+| Fruit, vegetables and small icons, cut from `assets/source/aisle.png` | `tools/build_aisle_art.py` → `assets/images/aisle/` |
+| Bakery and dairy goods, cut from `assets/source/{bakery,dairy}.png` | `tools/build_goods_art.py` → `assets/images/aisle/` |
+| Level popup, cut from `assets/source/briefing.png` | `tools/build_briefing_art.py` → `assets/images/briefing/` |
+| Payment counter, cut from `assets/source/paid.png` | `tools/build_paid_art.py` → `assets/images/paid/` |
+| Level Complete screen, cut from `assets/source/reward.png` | `tools/build_reward_art.py` → `assets/images/reward/` |
 | 83 products, 9 departments, shelves with fixed planograms | `lib/features/products`, `departments`, `shelves` |
 | 10 customers + Pip the cashier, 10 poses each | `lib/features/customers` |
 | Shopping lists, trolley, weighing, scanning, checkout validation | `shopping`, `trolley`, `weighing`, `checkout` |

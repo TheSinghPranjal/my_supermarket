@@ -4,19 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/audio/audio_manager.dart';
-import '../../../core/sketch/palette.dart';
 import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/scene.dart';
 import '../../../shared/widgets/sketch_icons.dart';
 import '../../../shared/widgets/sketch_ui.dart';
-import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
 import '../../game/application/game_controller.dart';
 import '../../products/presentation/product_art.dart';
 import '../domain/mission.dart';
 import '../domain/mission_manager.dart';
+import 'mission_briefing.dart';
 
 class MissionSelectScreen extends ConsumerStatefulWidget {
   const MissionSelectScreen({super.key});
@@ -175,7 +172,7 @@ class _MissionSelectScreenState extends ConsumerState<MissionSelectScreen> {
                   done: completed.contains(m.number),
                   isNext: m.number == next.number && !completed.contains(m.number),
                   onTap: unlocked
-                      ? () => showDialog(context: context, builder: (_) => MissionBriefing(mission: m))
+                      ? () => MissionBriefing.show(context, m)
                       : () => GentleHint.show(context, 'Finish level ${m.number - 1} first!', ref: ref),
                 );
               },
@@ -365,7 +362,7 @@ class _MissionCardState extends ConsumerState<_MissionCard> {
       return FittedBox(child: ProductArt(ref.watch(gameServicesProvider).catalog['teddy'], size: 100));
     }
     if (m.orders.isEmpty) {
-      return FittedBox(child: SketchIcon(_iconFor(m.requiredActivities.first), size: 100));
+      return FittedBox(child: SketchIcon(activityIcon(m.requiredActivities.first), size: 100));
     }
     final items = m.orders.first.items.keys;
     for (final id in items) {
@@ -547,109 +544,4 @@ class _CardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CardPainter o) => o.p != p || o.sunny != sunny;
-}
-
-SketchIconType _iconFor(MissionActivity a) => switch (a) {
-      MissionActivity.shop => SketchIconType.trolley,
-      MissionActivity.weigh => SketchIconType.scale,
-      MissionActivity.scan => SketchIconType.scan,
-      MissionActivity.pay => SketchIconType.coin,
-      MissionActivity.bag => SketchIconType.bag,
-      MissionActivity.giftWrap => SketchIconType.gift,
-      MissionActivity.delivery => SketchIconType.truck,
-      MissionActivity.restock => SketchIconType.store,
-      MissionActivity.sort => SketchIconType.check,
-      MissionActivity.clean => SketchIconType.broom,
-      MissionActivity.claw => SketchIconType.hand,
-      MissionActivity.popcorn => SketchIconType.sparkle,
-      MissionActivity.decorate => SketchIconType.star,
-      MissionActivity.samples => SketchIconType.slice,
-      MissionActivity.flowers => SketchIconType.flower,
-    };
-
-/// Customer presents the mission and the picture shopping list.
-class MissionBriefing extends ConsumerWidget {
-  const MissionBriefing({super.key, required this.mission});
-  final SupermarketMission mission;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final u = context.u;
-    final s = ref.watch(gameServicesProvider);
-    final junior = ref.watch(gameControllerProvider.select((g) => g.progress.isJunior));
-    final order = mission.orders.isEmpty ? null : mission.orders.first;
-    final items = order == null ? <String, int>{} : (junior ? s.lists.trimForJunior(order.items) : order.items);
-    WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(audioProvider).say(mission.story));
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: EdgeInsets.all(40 * u),
-      child: SketchPanel(
-        padding: EdgeInsets.all(28 * u),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 1300 * u),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            CustomerAvatar(characterId: mission.customerId, pose: CustomerPose.shopping, height: 380 * u),
-            SizedBox(width: 24 * u),
-            Flexible(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Level ${mission.number}: ${mission.title}', style: context.ts(54)),
-                SizedBox(height: 6 * u),
-                SpeechBubble(child: Text(mission.story, style: context.ts(36))),
-                if (items.isNotEmpty) ...[
-                  SizedBox(height: 10 * u),
-                  Wrap(spacing: 14 * u, runSpacing: 10 * u, children: [
-                    for (final e in items.entries)
-                      Column(mainAxisSize: MainAxisSize.min, children: [
-                        ProductArt(s.catalog[e.key], size: 96 * u),
-                        Text(junior ? '' : '× ${e.value}', style: context.ts(32)),
-                      ]),
-                  ]),
-                ],
-                if (mission.orders.length > 1)
-                  Padding(
-                    padding: EdgeInsets.only(top: 8 * u),
-                    child: Row(children: [
-                      Text('Also in the queue: ', style: context.ts(32)),
-                      for (final o in mission.orders.skip(1)) CustomerAvatar(characterId: o.customerId, height: 90 * u, animate: false),
-                    ]),
-                  ),
-                SizedBox(height: 10 * u),
-                Wrap(spacing: 8 * u, children: [
-                  for (final a in mission.requiredActivities)
-                    SketchPanel(
-                      color: Palette.white,
-                      padding: EdgeInsets.symmetric(horizontal: 12 * u, vertical: 4 * u),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        SketchIcon(_iconFor(a), size: 32 * u),
-                        SizedBox(width: 6 * u),
-                        Text(a.label, style: context.ts(28)),
-                      ]),
-                    ),
-                ]),
-                SizedBox(height: 20 * u),
-                Row(children: [
-                  SketchButton(label: 'Not now', icon: SketchIconType.back, size: .8, onTap: () => Navigator.of(context).pop()),
-                  SizedBox(width: 16 * u),
-                  SketchButton(
-                    label: "Let's go!",
-                    icon: SketchIconType.play,
-                    color: Palette.green,
-                    sound: Sfx.greet,
-                    onTap: () {
-                      final c = ref.read(gameControllerProvider.notifier);
-                      if (c.run != null) c.abandonRun();
-                      if (c.startMission(mission.missionId)) {
-                        Navigator.of(context).pop();
-                        context.push('/play');
-                      }
-                    },
-                  ),
-                ]),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
 }

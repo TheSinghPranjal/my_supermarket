@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_supermarket/features/payment/domain/payment.dart';
 import 'package:my_supermarket/app/app.dart';
 import 'package:my_supermarket/app/router.dart';
 import 'package:my_supermarket/features/game/application/game_controller.dart';
 import 'package:my_supermarket/features/game/presentation/run_screen.dart';
 import 'package:my_supermarket/features/missions/domain/mission.dart';
+import 'package:my_supermarket/features/missions/presentation/mission_briefing.dart';
+import 'package:my_supermarket/features/missions/presentation/mission_select_screen.dart';
 import 'package:my_supermarket/features/progression/domain/store_progress.dart';
 import 'package:my_supermarket/features/shopping/presentation/aisle_scene.dart';
 
@@ -124,6 +127,10 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Dairy'));
     await settle(tester);
     expect(ctl.run!.session!.currentDepartment, 'dairy');
+    // The fridge stands open; it can be closed and opened again.
+    await tester.tap(find.text('Close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Tap to open the fridge'));
     await settle(tester);
     expect(find.text('Close'), findsOneWidget);
@@ -147,6 +154,51 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('payment: Thank you finishes it, coins can be counted and taken back', (tester) async {
+    final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
+    final ctl = c.read(gameControllerProvider.notifier);
+    void payStep(PaymentMethod method) {
+      final m = services.missions.missions.firstWhere(
+          (m) => m.requiredActivities.contains(MissionActivity.pay) && m.paymentMethod == method);
+      for (final before in services.missions.missions.where((b) => b.number < m.number)) {
+        ctl.startMission(before.missionId);
+        playActiveRun(ctl);
+        ctl.clearFinishedRun();
+      }
+      ctl.startMission(m.missionId);
+      while (ctl.run!.step!.activity != MissionActivity.pay) {
+        playOneStep(ctl);
+      }
+    }
+
+    payStep(PaymentMethod.auto);
+    await settle(tester);
+    expect(find.text('The customer has paid successfully!'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Thank you!'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctl.run!.finished || ctl.run!.step!.activity != MissionActivity.pay, isTrue);
+    await settle(tester);
+    ctl.clearFinishedRun();
+
+    payStep(PaymentMethod.coins);
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Done'));
+    await settle(tester);
+    expect(ctl.run!.step!.activity, MissionActivity.pay, reason: 'not paid yet');
+    await tester.tap(find.bySemanticsLabel('Pay 1').first);
+    await settle(tester);
+    expect(ctl.run!.payment!.amountGiven, 1);
+    await tester.tap(find.bySemanticsLabel('Take one back'));
+    await settle(tester);
+    expect(ctl.run!.payment!.amountGiven, 0);
+    await tester.tap(find.bySemanticsLabel('Help me'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Done'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctl.run!.finished || ctl.run!.step!.activity != MissionActivity.pay, isTrue);
+    await settle(tester);
+  });
+
   testWidgets('settings gear asks for the grown-up gate', (tester) async {
     await pumpApp(tester, const Size(1920, 1080));
     await tester.tap(find.bySemanticsLabel('Settings for grown-ups'));
@@ -158,14 +210,61 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('every level popup lays out, and Not now closes it', (tester) async {
+    for (final size in sizes.values) {
+      final c = await pumpApp(tester, size, at: '/missions');
+      for (final junior in [false, true]) {
+        c.read(gameControllerProvider.notifier).setAgeMode(junior ? AgeMode.junior : AgeMode.explorer);
+        for (final m in services.missions.missions) {
+          MissionBriefing.show(tester.element(find.byType(MissionSelectScreen)), m);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(tester.takeException(), isNull, reason: 'level ${m.number}');
+          await tester.tap(find.bySemanticsLabel(m.number.isEven ? 'Not now' : 'Close').last);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.byType(MissionBriefing), findsNothing);
+        }
+      }
+      await settle(tester);
+    }
+  });
+
+  testWidgets('level complete: Next level starts it, Home and Shop again leave', (tester) async {
+    final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
+    final ctl = c.read(gameControllerProvider.notifier);
+    Future<void> finish(void Function() start) async {
+      start();
+      playActiveRun(ctl);
+      await settle(tester);
+      expect(find.byType(RewardScene), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+
+    await finish(() => ctl.startMission(services.missions.byNumber(1).missionId));
+    expect(find.text('Level 1 Complete!'), findsOneWidget);
+    expect(find.text('+${ctl.run!.result!.coins} Happy Coins'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Next level'));
+    await settle(tester);
+    expect(ctl.run!.missionId, services.missions.byNumber(2).missionId);
+    ctl.abandonRun();
+
+    await finish(() => ctl.startFreePlay('bella'));
+    await tester.tap(find.bySemanticsLabel('Shop again'));
+    await settle(tester);
+    expect(ctl.run, isNull);
+    expect(find.byType(RewardScene), findsNothing);
+  });
+
   testWidgets('home Play opens mission select and briefing starts a run', (tester) async {
     final c = await pumpApp(tester, const Size(1920, 1080));
     await tester.tap(find.bySemanticsLabel('Play'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.text('1').first);
+    await tester.pump(); // the popup starts to fade in
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.text("Let's go!"));
+    await tester.tap(find.bySemanticsLabel("Let's go!"));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 800));
     expect(c.read(gameControllerProvider).run, isNotNull);

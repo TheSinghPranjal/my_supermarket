@@ -60,7 +60,7 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    for (final n in [...aisleCommonArt, for (final id in producePictures.keys) 'p_$id']) {
+    for (final n in [...aisleCommonArt, for (final id in producePictures.keys) ...{'p_$id', goodsFile(id)}]) {
       precacheImage(AssetImage('$aisleDir/$n.webp'), context);
     }
   }
@@ -116,7 +116,7 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
           audio.play(Sfx.sparkle);
           _react(CustomerPose.happy, 'Yay, ${product.nameFor(2).toLowerCase()} done!');
         } else {
-          _react(CustomerPose.happy);
+          _react(CustomerPose.happy, 'Great! Tap the trolley to\nput something back.');
         }
       case PickOutcome.notOnList:
         audio.play(Sfx.oops);
@@ -228,11 +228,11 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
               rect: f.rect(aisleFrame), child: IgnorePointer(child: CustomPaint(painter: AisleDecoPainter(look)))),
 
           // ---------------- TOP BAR
-          at(77, 24, 171, 118, PictureButton(asset: '$aisleDir/home.webp', label: 'Home', onTap: widget.onHome)),
-          if (widget.title case final title?) words(284, 46, 516, 98, title.replaceFirst('  (', '\n('), 33),
-          at(1295, 23, 1391, 119, PictureButton(asset: '$aisleDir/help.webp', label: 'Help me', onTap: _help)),
-          for (final (v, what, l, r) in [(progress.coins, 'coins', 1483.0, 1546.0), (progress.stars, 'stars', 1649.0, 1712.0)])
-            at(l, 48, r, 96,
+          at(66, 35, 154, 123, PictureButton(asset: '$aisleDir/home.webp', label: 'Home', onTap: widget.onHome)),
+          if (widget.title case final title?) words(254, 54, 466, 104, title.replaceFirst('  (', '\n('), 33),
+          at(1343, 36, 1429, 122, PictureButton(asset: '$aisleDir/help.webp', label: 'Help me', onTap: _help)),
+          for (final (v, what, l, r) in [(progress.coins, 'coins', 1508.0, 1566.0), (progress.stars, 'stars', 1656.0, 1712.0)])
+            at(l, 55, r, 101,
                 Semantics(
                   label: '$v $what',
                   excludeSemantics: true,
@@ -241,28 +241,27 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
 
           // ---------------- LEFT: helper bear + list
           at(
-            182, 141, 442, 214,
+            148, 146, 448, 214,
             FittedBox(
               fit: BoxFit.scaleDown,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 270 * f.sx),
+                constraints: BoxConstraints(maxWidth: 300 * f.sx),
                 child: Text(
                   _bubble ??
-                      (list == null ? 'Pick anything you like!' : 'Hello! Can you help me find these?'),
+                      (list == null ? 'Pick anything you like!' : 'Hello! Can you help me\nfind these items?'),
                   textAlign: TextAlign.center,
-                  style: pictureType(27 * k).copyWith(height: 1.2),
+                  style: pictureType(30 * k).copyWith(height: 1.15),
                 ),
               ),
             ),
           ),
-          at(188, 235, 415, 416, IgnorePointer(child: _Bear(happy: _pose == CustomerPose.happy, wobble: _pose == CustomerPose.surprised, child: image('bear')))),
-          words(230, 426, 390, 472, list == null ? 'Free Shopping' : '$name’s List', 30, style: white(30, const Color(0xFF9E0F18))),
+          at(118, 216, 448, 466, IgnorePointer(child: _Bear(happy: _pose == CustomerPose.happy, wobble: _pose == CustomerPose.surprised, child: image('bear')))),
+          words(186, 464, 392, 506, list == null ? 'Free Shopping' : '$name’s List', 34, style: white(34, const Color(0xFF9E0F18))),
           if (list != null) ...[
-            at(103, 492, 455, 633, ShoppingListRows(list: list, catalog: s.catalog, junior: junior, scale: k)),
-            at(105, 638, 449, 667, ListProgressBar(value: list.progress)),
+            at(98, 526, 430, 660, ShoppingListRows(list: list, catalog: s.catalog, junior: junior, scale: k)),
           ] else
             at(
-              110, 500, 448, 660,
+              98, 526, 426, 658,
               Center(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -275,7 +274,9 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
           // ---------------- CENTRE: the shelves
           Positioned.fromRect(
             rect: f.rect(shelfInside),
-            child: PageView.builder(
+            child: ClipPath(
+              clipper: const ShelfClipper(),
+              child: PageView.builder(
               controller: _pages,
               itemCount: depts.length,
               onPageChanged: (i) {
@@ -289,16 +290,31 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
                 wiggles: _wiggles,
                 onPick: _pick,
               ),
+            )),
+          ),
+          at(692, 180, 1124, 262, IgnorePointer(child: image('sign'))),
+          at(
+            778, 192, 1038, 248,
+            Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (dept.departmentId != 'produce') ...[
+                    Image.asset('$aisleDir/tab_${dept.departmentId}.webp',
+                        height: 50 * k, filterQuality: FilterQuality.medium, excludeFromSemantics: true),
+                    SizedBox(width: 8 * k),
+                  ],
+                  Text(dept.name, style: white(44, const Color(0xFF07470F))),
+                ]),
+              ),
             ),
           ),
-          at(752, 150, 1110, 227, IgnorePointer(child: image('sign'))),
-          words(840, 162, 1022, 214, dept.name, 37, style: white(37, const Color(0xFF07470F))),
-          at(762, 156, 838, 220, _Arrow('Previous department', () => _goTo((pageIdx - 1) % depts.length))),
-          at(1024, 156, 1100, 220, _Arrow('Next department', () => _goTo((pageIdx + 1) % depts.length))),
+          at(698, 186, 774, 256, _Arrow('Previous department', () => _goTo((pageIdx - 1) % depts.length))),
+          at(1042, 186, 1118, 256, _Arrow('Next department', () => _goTo((pageIdx + 1) % depts.length))),
 
           // ---------------- RIGHT: trolley
           at(
-            1375, 200, 1752, 470,
+            1335, 200, 1740, 490,
             DragTarget<SlotRef>(
               onAcceptWithDetails: (d) => _pick(d.data.shelfId, d.data.slotIndex, null),
               builder: (_, cand, _) => AnimatedOpacity(
@@ -312,25 +328,22 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
               ),
             ),
           ),
-          at(1428, 236, 1748, 412, _TrolleyLoad(key: _trolleyKey, trolley: session.trolley, services: s, onTap: _putBack)),
-          at(1428, 236, 1748, 412, IgnorePointer(child: image('trolley_front'))),
-          words(1428, 480, 1712, 524, '$inTrolley in the trolley', 32),
-          if (inTrolley > 0) words(1392, 534, 1744, 562, 'Tap an item in the trolley to put it back', 20),
-          at(
-            1378, 573, 1755, 700,
-            session.canCheckout
-                ? PictureButton(asset: '$aisleDir/checkout.webp', label: 'Checkout', sound: Sfx.trolley, onTap: _checkout)
-                : ColorFiltered(
-                    colorFilter: greyFilter,
-                    child: PictureButton(asset: '$aisleDir/checkout.webp', label: 'Checkout', onTap: _checkout),
-                  ),
-          ),
+          at(1425, 158, 1712, 424, _TrolleyLoad(key: _trolleyKey, trolley: session.trolley, services: s, onTap: _putBack)),
+          at(1425, 258, 1712, 424, IgnorePointer(child: image('trolley_front'))),
+          words(1478, 496, 1704, 540, '$inTrolley in the trolley', 35),
+          at(1351, 562, 1756, 681, PictureButton(asset: '$aisleDir/checkout.webp', label: 'Checkout', sound: Sfx.trolley, onTap: _checkout)),
+          if (list != null && session.canCheckout)
+            at(1640, 610, 1750, 720, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k)))),
 
           // ---------------- BOTTOM: departments
+          at(81, 728, 167, 814,
+              PictureButton(asset: '$aisleDir/prev.webp', label: 'Previous', onTap: () => _goTo((pageIdx - 1) % depts.length))),
+          at(1649, 728, 1735, 814,
+              PictureButton(asset: '$aisleDir/next.webp', label: 'Next', onTap: () => _goTo((pageIdx + 1) % depts.length))),
           for (final (i, d) in s.departments.departments.indexed)
             if (i < _tabs.length)
               at(
-                _tabs[i].$1, 711, _tabs[i].$2, 832,
+                _tabs[i].$1, 703, _tabs[i].$2, 824,
                 _DepartmentTab(
                   department: d,
                   scale: k,
@@ -350,7 +363,7 @@ class _AisleSceneState extends ConsumerState<AisleScene> {
 
 /// Left and right edges of the department buttons in the picture.
 const _tabs = <(double, double)>[
-  (175, 334), (335, 467), (470, 603), (606, 738), (740, 870), (873, 1012), (1015, 1148), (1150, 1284), (1286, 1420),
+  (185, 346), (351, 518), (524, 675), (682, 833), (839, 990), (997, 1152), (1158, 1311), (1318, 1470), (1476, 1631),
 ];
 
 class _Arrow extends StatelessWidget {
@@ -395,18 +408,25 @@ class _DepartmentTab extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
-          if (selected) Image.asset('$aisleDir/tab_on.webp', fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+          if (selected)
+            // Its glow reaches past the button.
+            LayoutBuilder(
+              builder: (_, b) => OverflowBox(
+                maxWidth: b.maxWidth * 1.13,
+                maxHeight: b.maxHeight * 1.29,
+                child: Image.asset('$aisleDir/tab_on.webp',
+                    width: b.maxWidth * 1.13, height: b.maxHeight * 1.29, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+              ),
+            ),
           LayoutBuilder(builder: (context, b) {
             final h = b.maxHeight, w = b.maxWidth;
             final words = department.name.split(' & ');
             // Short names fit on one line, like the picture.
             final label = department.name.length > 11 ? '${words.first} &\n${words.last}' : department.name;
-            return Opacity(
-              opacity: open ? 1 : .42,
-              child: Stack(children: [
+            return Stack(children: [
                 Positioned(
                   left: 0, right: 0, top: h * .1, height: h * .47,
-                  child: Image.asset('$aisleDir/$icon.webp', filterQuality: FilterQuality.medium),
+                  child: Image.asset(open ? '$aisleDir/$icon.webp' : 'assets/images/map/lock.webp', filterQuality: FilterQuality.medium),
                 ),
                 Positioned(
                   left: w * .07, right: w * .07, top: h * .56, height: h * .3,
@@ -414,14 +434,12 @@ class _DepartmentTab extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     child: Text(label,
                         textAlign: TextAlign.center,
-                        style: pictureType((label.contains('\n') ? 20 : 25) * k).copyWith(height: .95)),
+                        style: pictureType((label.contains('\n') ? 24 : 30) * k, color: open ? pictureInk : const Color(0xFF9A6A52))
+                            .copyWith(height: .95)),
                   ),
                 ),
-              ]),
-            );
+              ]);
           }),
-          if (!open)
-            Align(alignment: const Alignment(0, -.42), child: Image.asset('assets/images/map/lock.webp', height: 46 * k)),
           if (needed)
             Positioned(right: 4 * k, top: 0, child: Image.asset('assets/images/map/star.webp', height: 36 * k)),
         ]),
@@ -430,7 +448,8 @@ class _DepartmentTab extends StatelessWidget {
   }
 }
 
-/// The bear stands behind the list card, so it stretches up from there.
+/// The bear stands behind the list card, so it stretches up from there. It
+/// only ever grows, because the same bear is also part of the picture.
 class _Bear extends StatefulWidget {
   const _Bear({required this.happy, required this.wobble, required this.child});
   final bool happy, wobble;
@@ -454,19 +473,18 @@ class _BearState extends State<_Bear> with SingleTickerProviderStateMixin {
         child: widget.child,
         builder: (_, child) {
           final t = _c.value * 2 * math.pi;
-          final up = widget.happy ? math.sin(t * 2).abs() * .06 : (1 + math.sin(t)) * .006;
+          final up = widget.happy ? math.sin(t * 2).abs() * .035 : (1 + math.sin(t)) * .005;
           return Transform(
             alignment: Alignment.bottomCenter,
-            transform: Matrix4.identity()
-              ..rotateZ(widget.wobble ? math.sin(t * 3) * .02 : 0)
-              ..scaleByDouble(1, 1 + up, 1, 1),
+            transform: Matrix4.diagonal3Values(widget.wobble ? 1 + math.sin(t * 3).abs() * .025 : 1, 1 + up, 1),
             child: child,
           );
         },
       );
 }
 
-/// Products lying in the basket, behind its wires. Tap one to put it back.
+/// Products heaped in the basket, behind its wires but clear of its sign.
+/// Tap one to put it back.
 class _TrolleyLoad extends StatelessWidget {
   const _TrolleyLoad({super.key, required this.trolley, required this.services, required this.onTap});
   final ShoppingTrolley trolley;
@@ -484,13 +502,13 @@ class _TrolleyLoad extends StatelessWidget {
       trigger: trolley.itemCount,
       child: LayoutBuilder(builder: (context, b) {
         final w = b.maxWidth, h = b.maxHeight;
-        final item = math.min(h * (units.length <= 4 ? .5 : .4), w * .72 / perRow * 1.15);
+        final item = math.min(h * (units.length <= 4 ? .36 : .27), w * .74 / perRow * 1.2);
         final step = (w * .74 - item) / (perRow - 1);
         return Stack(clipBehavior: Clip.none, children: [
           for (final (i, id) in units.indexed)
             Positioned(
               left: w * .13 + (i % perRow) * step,
-              top: h * .915 - item - (i ~/ perRow) * item * .82,
+              top: h * .65 - item - (i ~/ perRow) * item * .82,
               child: Semantics(
                 button: true,
                 label: 'Put back ${services.catalog[id].name}',

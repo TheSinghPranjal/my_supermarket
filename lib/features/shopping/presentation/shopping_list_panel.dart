@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/picture_scene.dart';
@@ -23,6 +25,7 @@ class ShoppingListRows extends StatelessWidget {
       final h = (box.maxHeight / rows).clamp(0.0, 71 * scale);
       return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         for (var r = 0; r < rows; r++) ...[
+          if (r > 0) SizedBox(width: double.infinity, height: 0, child: CustomPaint(painter: _Stitches(scale))),
           SizedBox(
             height: h,
             child: Row(children: [
@@ -42,7 +45,7 @@ class ShoppingListRows extends StatelessWidget {
   Widget _row(ShoppingListItem item, double h, bool wide) {
     final p = catalog[item.productId];
     final count = '${item.collectedQuantity} / ${item.requiredQuantity}';
-    final text = (h * (wide ? .52 : .38)).clamp(0.0, 27 * scale);
+    final text = (h * (wide ? .52 : .38)).clamp(0.0, 31 * scale);
     Widget fit(String t) => FittedBox(
         fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(t, maxLines: 1, style: pictureType(text)));
     final Widget middle;
@@ -68,7 +71,8 @@ class ShoppingListRows extends StatelessWidget {
       middle = Row(children: [
         Expanded(flex: 11, child: fit(p.nameFor(item.requiredQuantity))),
         SizedBox(width: 6 * scale),
-        Expanded(flex: 8, child: fit(count)),
+        Expanded(flex: 7, child: Align(alignment: Alignment.centerRight, child: fit(count))),
+        SizedBox(width: 8 * scale),
       ]);
     } else {
       middle = Column(
@@ -85,7 +89,7 @@ class ShoppingListRows extends StatelessWidget {
         SizedBox(width: (wide ? 12 : 4) * scale),
         Expanded(child: middle),
         SizedBox(
-          width: (wide ? 46 * scale : 30 * scale),
+          width: (wide ? 40 * scale : 30 * scale),
           child: AnimatedScale(
             scale: item.completed ? 1 : 0,
             duration: const Duration(milliseconds: 350),
@@ -98,54 +102,21 @@ class ShoppingListRows extends StatelessWidget {
   }
 }
 
-/// Glossy green progress bar at the foot of the card.
-class ListProgressBar extends StatelessWidget {
-  const ListProgressBar({super.key, required this.value});
-  final double value;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(end: value.clamp(0, 1)),
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeOut,
-        builder: (_, v, _) => CustomPaint(painter: _BarPainter(v), size: Size.infinite),
-      );
-}
-
-class _BarPainter extends CustomPainter {
-  const _BarPainter(this.value);
-  final double value;
+/// The stitched line between two rows.
+class _Stitches extends CustomPainter {
+  const _Stitches(this.scale);
+  final double scale;
 
   @override
   void paint(Canvas c, Size s) {
-    final k = s.height / 28;
-    final all = RRect.fromRectAndRadius((Offset.zero & s).deflate(1.5 * k), Radius.circular(s.height / 2));
-    c.drawRRect(all, Paint()..color = value > 0 ? const Color(0xFF1D8F1A) : const Color(0xFFE3D3B4));
-    c.save();
-    c.clipRRect(all);
-    final fill = Rect.fromLTWH(0, 0, s.width * value, s.height);
-    c.drawRect(
-        fill,
-        Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF7BE02A), Color(0xFF3FC014), Color(0xFF1F9A12)],
-          ).createShader(Offset.zero & s));
-    if (value > 0) {
-      c.drawRRect(
-          RRect.fromRectAndRadius(Rect.fromLTWH(12 * k, 5 * k, (fill.width - 24 * k).clamp(0, s.width), 4 * k), Radius.circular(2 * k)),
-          Paint()..color = Colors.white.withValues(alpha: .45));
+    final p = Paint()
+      ..color = const Color(0xFFC79A7C)
+      ..strokeWidth = 1.8 * scale;
+    for (var x = 0.0; x < s.width; x += 13 * scale) {
+      c.drawLine(Offset(x, 0), Offset(math.min(x + 8 * scale, s.width), 0), p);
     }
-    c.restore();
-    c.drawRRect(
-        all,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3 * k
-          ..color = value > 0 ? const Color(0xFF0C5A14) : const Color(0xFFA9793F));
   }
 
   @override
-  bool shouldRepaint(_BarPainter old) => old.value != value;
+  bool shouldRepaint(_Stitches old) => old.scale != scale;
 }

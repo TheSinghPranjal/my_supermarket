@@ -13,6 +13,8 @@ import 'package:my_supermarket/app/router.dart';
 import 'package:my_supermarket/features/game/application/game_controller.dart';
 import 'package:my_supermarket/features/home/presentation/home_screen.dart';
 import 'package:my_supermarket/features/missions/domain/mission.dart';
+import 'package:my_supermarket/features/missions/presentation/mission_briefing.dart';
+import 'package:my_supermarket/features/missions/presentation/mission_select_screen.dart';
 import 'package:my_supermarket/features/payment/domain/payment.dart';
 
 import '../test/helpers.dart';
@@ -188,6 +190,9 @@ void main() {
     'tablet': (const Size(2048, 1536), 5, null),
     'pantry': (const Size(1920, 1080), 60, 'pantry'),
     'free': (const Size(2340, 1080), 30, 'drinks'),
+    'dairy': (const Size(2340, 1080), 8, 'dairy'),
+    'bakery': (const Size(2340, 1080), 8, 'bakery'),
+    'dairy_tablet': (const Size(2048, 1536), 8, 'dairy'),
     'long': (const Size(2340, 1080), 105, 'snacks'),
   }.entries) {
     testWidgets('shot aisle_${e.key}', (t) async {
@@ -223,6 +228,45 @@ void main() {
     });
   }
 
+  for (final (n, size) in const [
+    (1, Size(1778, 838)), (2, Size(2340, 1080)), (12, Size(1920, 1080)), (24, Size(2048, 1536)),
+    (37, Size(1920, 1080)), (81, Size(2340, 1080)), (105, Size(2340, 1080)),
+  ]) {
+    testWidgets('shot briefing_$n', (t) async {
+      await _app(t, '/missions', size: size);
+      MissionBriefing.show(t.element(find.byType(MissionSelectScreen)), services.missions.byNumber(n));
+      await t.pump();
+      await t.runAsync(() async {
+        for (final i in find.byType(Image).evaluate()) {
+          await precacheImage((i.widget as Image).image, i);
+        }
+      });
+      await t.pump(const Duration(milliseconds: 600));
+      await _save(t, 'briefing_$n');
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
+
+  for (final (name, size, level) in const [
+    ('1', Size(1791, 813), 1), ('2', Size(2340, 1080), 2), ('16x9', Size(1920, 1080), 20),
+    ('tablet', Size(2048, 1536), 60), ('last', Size(2340, 1080), 105), ('free', Size(1920, 1080), 0),
+  ]) {
+    testWidgets('shot reward_$name', (t) async {
+      await _app(t, '/play', size: size, setup: (c) {
+        _unlockTo(c, level);
+        level == 0 ? c.startFreePlay('bella') : c.startMission(services.missions.byNumber(level).missionId);
+        playActiveRun(c);
+      });
+      await t.pump(const Duration(seconds: 2));
+      await _save(t, 'reward_$name');
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
+
   testWidgets('shot samples_cut', (t) async {
     await _app(t, '/minigame/samples');
     for (var i = 0; i < 3; i++) {
@@ -248,4 +292,37 @@ void main() {
       await t.pump(const Duration(milliseconds: 500));
     }
   });
+
+  // Every way to pay, on the picture's counter.
+  for (final (name, size, method) in [
+    ('auto', const Size(2340, 1080), PaymentMethod.auto),
+    ('tablet', const Size(2048, 1536), PaymentMethod.auto),
+    ('coins', const Size(2340, 1080), PaymentMethod.coins),
+    ('notes', const Size(1920, 1080), PaymentMethod.notes),
+    ('card', const Size(2340, 1080), PaymentMethod.card),
+    ('change', const Size(2340, 1080), PaymentMethod.change),
+    ('choose', const Size(2340, 1080), null),
+  ]) {
+    testWidgets('shot pay_$name', (t) async {
+      final c = await _app(t, '/play', size: size, setup: (c) {
+        if (method == null) {
+          _unlockTo(c, 12);
+          c.startFreePlay('bella');
+          _playUntil(c, MissionActivity.pay);
+        } else {
+          final m = services.missions.missions.firstWhere(
+              (m) => m.requiredActivities.contains(MissionActivity.pay) && m.paymentMethod == method);
+          _unlockTo(c, m.number);
+          c.startMission(m.missionId);
+          _playUntil(c, MissionActivity.pay);
+          if (method == PaymentMethod.coins || method == PaymentMethod.notes) c.insertMoney(1);
+        }
+      });
+      expect(c.read(gameControllerProvider).run!.step!.activity, MissionActivity.pay);
+      await _save(t, 'pay_$name');
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
 }

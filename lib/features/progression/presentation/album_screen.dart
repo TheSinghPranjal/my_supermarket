@@ -9,7 +9,7 @@ import '../../../shared/art/deco_art.dart';
 import '../../../shared/widgets/scene.dart';
 import '../../../shared/widgets/sketch_ui.dart';
 import '../../game/application/game_controller.dart';
-import '../../game/presentation/run_screen.dart';
+import 'sticker_view.dart';
 import '../data/progression_data.dart';
 
 /// Sticker album, badges and a picture summary of progress.

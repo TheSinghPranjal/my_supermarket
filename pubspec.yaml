@@ -60,6 +60,9 @@ flutter:
     - assets/images/home/
     - assets/images/map/
     - assets/images/aisle/
+    - assets/images/briefing/
+    - assets/images/reward/
+    - assets/images/paid/
 
   fonts:
     - family: PatrickHand

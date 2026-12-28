@@ -5,18 +5,19 @@ import '../../../shared/art/store_look.dart';
 import '../../products/domain/entities/product_definition.dart';
 import '../../products/presentation/product_art.dart';
 
-/// Artwork cut by tools/build_aisle_art.py. All rects in the aisle are in
-/// pixels of the original picture (assets/source/aisle.png).
+/// Artwork cut by tools/build_shop_art.py (the shop), build_aisle_art.py and
+/// build_goods_art.py (the goods). All rects in the aisle are in pixels of
+/// the original picture (assets/source/bakery.png).
 const aisleDir = 'assets/images/aisle';
-const aisleFrame = Rect.fromLTWH(14, 14, 1780, 837);
+const aisleFrame = Rect.fromLTWH(16, 17, 1768, 836);
 
 /// Everything shown on every aisle page, decoded up front.
 const aisleCommonArt = [
-  'scene', 'sign', 'shelf2', 'shelf3', 'crate', 'crate_front', 'bear', 'trolley_front', 'tab_on', 'checkout', 'home', 'help', 'check',
+  'scene', 'sign', 'shelf2', 'shelf3', 'prev', 'next', 'crate', 'crate_front', 'tray', 'bear', 'trolley_front', 'tab_on', 'checkout', 'home', 'help', 'check',
 ];
 
-/// Produce drawn in the picture: width, height, and how far it hangs below
-/// the front edge of its crate.
+/// Goods drawn in the pictures: width, height, and how far they hang below
+/// the front edge of their crate (negative: they stand behind it).
 const producePictures = <String, (double, double, double)>{
   'apple': (144.5, 81, 2),
   'banana': (118, 84, 3),
@@ -33,7 +34,37 @@ const producePictures = <String, (double, double, double)>{
   'capsicum': (131, 86, 1),
   'cucumber': (132, 75, 6),
   'pumpkin': (125, 86, 2),
+  'bread': (159, 105, -4),
+  'buns': (168, 88, -4),
+  'croissant': (164, 93, -4),
+  'muffin': (155, 96, -4),
+  'cookies': (162, 91, -4),
+  'donut': (172, 92, -4),
+  'cupcake': (158, 113, -4),
+  'cake': (151, 102, -4),
+  'milk': (154, 128, -4),
+  'cheese': (149, 99, -4),
+  'butter': (146, 99, -4),
+  'yogurt': (168, 96, -4),
+  'cream': (174, 118, -4),
+  'paneer': (214, 105, -4),
+  'lassi': (168, 120, -4),
 };
+
+/// Bakery and dairy goods stand in a wide tray instead of a crate.
+const trayGoods = {
+  'bread', 'buns', 'croissant', 'muffin', 'cookies', 'donut', 'cupcake', 'cake', //
+  'milk', 'cheese', 'butter', 'yogurt', 'cream', 'paneer', 'lassi',
+};
+
+/// Goods that also have a picture of a single one, for the list and trolley.
+const _singles = {
+  'apple', 'banana', 'carrot', 'croissant', 'muffin', 'donut', 'cake', //
+  'milk', 'cheese', 'yogurt', 'cream', 'paneer', 'lassi',
+};
+
+/// The picture of one [id], as it lies in the list and the trolley.
+String goodsFile(String id) => _singles.contains(id) ? 'one_$id' : 'p_$id';
 
 /// A product as it looks in the aisle: cut from the picture where the
 /// picture has it, otherwise the sketch art in the picture's brighter colours.
@@ -46,8 +77,7 @@ class AisleProduct extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = product.productId;
     if (!producePictures.containsKey(id)) return BrightArt(child: ProductArt(product, size: size));
-    final file = id == 'apple' || id == 'banana' ? 'one_$id' : 'p_$id';
-    return Image.asset('$aisleDir/$file.webp',
+    return Image.asset('$aisleDir/${goodsFile(id)}.webp',
         width: size, height: size, filterQuality: FilterQuality.medium, excludeFromSemantics: true);
   }
 }
@@ -89,12 +119,12 @@ class AisleDecoPainter extends CustomPainter {
     c.scale(s.width / aisleFrame.width, s.height / aisleFrame.height);
     c.translate(-aisleFrame.left, -aisleFrame.top);
     if (look.bunting) {
-      Deco.bunting(c, const Offset(1140, 24), const Offset(1300, 24), 20);
-      Deco.bunting(c, const Offset(545, 24), const Offset(692, 24), 20);
+      Deco.bunting(c, const Offset(1312, 26), const Offset(1500, 26), 20);
+      Deco.bunting(c, const Offset(270, 26), const Offset(486, 26), 20);
     }
-    if (look.balloons) Deco.balloonBunch(c, const Offset(92, 425), 165);
-    if (look.flowers) Deco.flowerPot(c, const Offset(1772, 690), 92);
-    if (look.seasonal) Deco.seasonal(c, const Offset(1505, 812), 88);
+    if (look.balloons) Deco.balloonBunch(c, const Offset(70, 440), 140);
+    if (look.flowers) Deco.flowerPot(c, const Offset(1752, 560), 70);
+    if (look.seasonal) Deco.seasonal(c, const Offset(1366, 500), 62);
     c.restore();
   }
 
@@ -110,6 +140,7 @@ class GlassDoorPainter extends CustomPainter {
 
   @override
   void paint(Canvas c, Size s) {
+    if (open == 1 && !freezer) return; // slid right out of the way
     c.save();
     c.clipRect(Offset.zero & s);
     // Cool light inside, even when open.
