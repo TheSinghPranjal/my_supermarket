@@ -6,7 +6,6 @@ import '../../../core/audio/audio_manager.dart';
 import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/sketch_icons.dart';
 import '../../customers/domain/entities/customer.dart';
-import '../../customers/presentation/customer_avatar.dart';
 import '../../customers/presentation/shopper.dart';
 import '../../game/application/game_controller.dart';
 import '../../shopping/presentation/aisle_art.dart';
@@ -105,22 +104,30 @@ class _MissionBriefingState extends ConsumerState<MissionBriefing> {
           else if (mission.customerId == 'bella')
             at(392, 330, 600, 642, Image.asset('$_dir/bella.webp', filterQuality: FilterQuality.medium))
           else
-            at(
-              mission.customerId == 'ollie' ? 384 : 400, 334, 664, 622,
-              Shopper(characterId: mission.customerId, pose: CustomerPose.shopping),
+            Positioned.fromRect(
+              // Clear of the yellow rays beside the speech bubble.
+              rect: f.rect(switch (mission.customerId) {
+                'ollie' => const Rect.fromLTRB(384, 334, 664, 622),
+                'coco' => const Rect.fromLTRB(373, 311, 653, 651),
+                'poppy' => const Rect.fromLTRB(360, 330, 620, 630),
+                _ => const Rect.fromLTRB(400, 334, 664, 622),
+              }),
+              child: Shopper(characterId: mission.customerId, pose: CustomerPose.shopping),
             ),
 
           // ---------------- what they need
           if (crate) at(1072, 434, 1405, 620, image('crate')),
           at(
-            716, 452, right, steps ? 578 : 598,
+            crate ? 716 : 694, crate ? 452 : 437, right, crate ? (steps ? 578 : 598) : (items.length > 5 ? 556 : 543),
             Center(
               child: items.isEmpty
                   ? _Tray(scale: k, child: fit(_Steps(mission.requiredActivities, const [], 54 * k)))
-                  : _Tray(scale: k, child: _Items(items: items, junior: junior, scale: k)),
+                  : _Tray(scale: k, child: _Items(items: items, junior: junior, large: !crate, scale: k)),
             ),
           ),
-          if (steps) at(716, 584, right, 624, fit(_Steps(mission.requiredActivities, queue, 34 * k))),
+          if (steps)
+            at(crate ? 716 : 694, crate ? 584 : 560, right, crate ? 624 : 606,
+                fit(_Steps(mission.requiredActivities, queue, (crate ? 34 : 37) * k))),
 
           // ---------------- buttons
           at(550, 628, 882, 747, PictureButton(asset: '$_dir/not_now.webp', label: 'Not now', onTap: close)),
@@ -159,7 +166,7 @@ class _Story extends StatelessWidget {
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: 574 * scale),
       child: Text.rich(TextSpan(children: spans),
-          textAlign: TextAlign.center, style: pictureType(33 * scale, color: _ink).copyWith(height: 1.38)),
+          textAlign: TextAlign.center, style: pictureType(36 * scale, color: _ink).copyWith(height: 1.3)),
     );
   }
 }
@@ -185,7 +192,10 @@ class _Tray extends StatelessWidget {
 }
 
 class _Items extends StatelessWidget {
-  const _Items({required this.items, required this.junior, required this.scale});
+  const _Items({required this.items, required this.junior, required this.large, required this.scale});
+
+  /// The tray has the whole width, without the crate beside it.
+  final bool large;
   final Map<String, int> items;
   final bool junior;
   final double scale;
@@ -196,7 +206,7 @@ class _Items extends StatelessWidget {
         final all = items.entries.toList();
         final rows = all.length > 5 ? 2 : 1;
         final perRow = (all.length / rows).ceil();
-        final size = (rows == 2 ? 58 : (all.length == 1 ? 118 : 88)) * scale;
+        final size = (rows == 2 ? 58 : (all.length == 1 ? 118 : (large ? 98 : 88))) * scale;
         return FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -213,7 +223,7 @@ class _Items extends StatelessWidget {
                         // Little ones match pictures; the list counts for them.
                         if (!junior) ...[
                           SizedBox(width: size * (all.length == 1 ? .24 : .06)),
-                          Text('× ${e.value}', style: pictureType(size * .42, color: _ink)),
+                          Text('× ${e.value}', style: pictureType(size * (large ? .45 : .42), color: _ink, weight: 700)),
                         ],
                       ]),
                     ),
@@ -252,7 +262,7 @@ class _Steps extends StatelessWidget {
           SizedBox(width: size * .2),
           Text('then', style: pictureType(size * .62, color: _ink)),
           for (final o in queue)
-            BrightArt(child: CustomerAvatar(characterId: o.customerId, height: size * 1.25, animate: false)),
+            SizedBox(width: size * 1.1, height: size * 1.25, child: Shopper(characterId: o.customerId)),
         ],
       ]);
 }

@@ -111,6 +111,50 @@ bands = ((440, 585, 815, 815), (585, 735, 752, 735), (735, 872, 763, 763))  # fr
 inside = lambda e: np.any([(yy >= at(0, b[0])[1]) & (yy < at(0, b[1])[1]) & (xx > at(b[e], 0)[0]) for b in bands], 0)
 halves(p, 'ollie', m & ~inside(2), m & inside(3))
 
+# ---------------------------------------------------------------- Poppy
+p = load('weigh_poppy', (1292, 274, 1582, 656))
+yy, xx = np.mgrid[0:p.shape[0], 0:p.shape[1]]
+at = lambda x, y: ((1285 + x / 4 - 1292) * 2, (270 + y / 4 - 274) * 2)  # from the 4x close-up
+m = ~outside(p, 5)
+m &= ~((yy > at(0, 1300)[1]) & ((xx < at(338, 0)[0]) | (xx > at(902, 0)[0])))  # the shadow
+m = solid(m & (yy < at(0, 1532)[1]), 9)
+gap = (yy > at(0, 1304)[1]) & (yy < at(0, 1500)[1]) & (xx > at(606, 0)[0]) & (xx < at(662, 0)[0])
+m &= ~(gap & (p.max(-1) > 135) & ((p[..., 1] > p[..., 0]) | (yy > at(0, 1384)[1])) & ((yy < at(0, 1376)[1]) | (p[..., 0] > 190)))
+cuff = np.interp(yy, [at(0, 700)[1], at(0, 866)[1]], [at(308, 0)[0], at(236, 0)[0]])
+low = (yy > at(0, 505)[1]) & (yy < at(0, 872)[1])
+halves(p, 'poppy', m & ~(low & (xx < cuff)), m & low & (xx < cuff + np.where(yy > at(0, 700)[1], 10, 0)))
+
+# ---------------------------------------------------------------- Coco
+p = load('briefing_coco', (373, 311, 653, 651))
+yy, xx = np.mgrid[0:p.shape[0], 0:p.shape[1]]
+at = lambda x, y: (round((370 + x / 4 - 373) * 2), round((305 + y / 4 - 311) * 2))  # from the 4x close-up
+box = lambda l, t, r, b: (xx > at(l, 0)[0]) & (xx < at(r, 0)[0]) & (yy > at(0, t)[1]) & (yy < at(0, b)[1])
+
+
+def poly(*pts):
+    k = np.zeros(p.shape[:2], np.uint8)
+    cv2.fillPoly(k, [np.array([at(*q) for q in pts], np.int32)], 1)
+    return k > 0
+
+
+board = poly((845, 595), (905, 600), (920, 578), (1040, 585), (1045, 625), (1120, 650), (1115, 700), (1010, 1018), (960, 1020),
+             (770, 968), (716, 942), (716, 900), (768, 780), (815, 640))
+m = ~outside(p, 5, seeds=[at(775, 725)])
+floor = (yy > at(0, 1184)[1]) & (p.min(-1) > 125)
+m &= ~(floor & ((xx < at(345, 0)[0]) | (xx > at(772, 0)[0])))  # the shadow
+gap = floor & box(534, 1184, 584, 1262)
+whisker = (p.mean(-1) < 195) & (box(860, 405, 945, 540) | box(105, 535, 205, 670))
+hidden = poly((752, 768), (778, 800), (783, 990), (690, 990), (690, 880))  # the shirt behind the clipboard
+hand = solid(m & board, 9)
+body = solid((m & ~board & (yy < at(0, 1366)[1])) | (hidden & board), 9).astype(bool) & ~gap | whisker
+q = p.copy()
+shirt = np.full_like(p, (128, 207, 242))
+cv2.line(shirt, at(772, 785), at(778, 992), (22, 84, 120), 7, cv2.LINE_AA)
+k = hidden & cv2.dilate(board.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+q[k] = shirt[k]
+save(q, body, 'coco_body')
+save(p, hand, 'coco_hand')
+
 # ---------------------------------------------------------------- Kiki
 box = (180, 288, 392, 544)
 p = load('scan_penguin', box)

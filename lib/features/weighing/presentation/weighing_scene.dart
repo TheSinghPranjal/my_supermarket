@@ -117,16 +117,17 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
     final ready = placed == need && w8.onScale.length == 1;
     final customer = s.customers[run.session!.customerId];
 
+    // Words between stars are picked out in yellow.
     String tip() {
       if (done && !junior && w8.labels.length >= 2) {
         final heavy = w8.labels.reduce((a, b) => a.grams >= b.grams ? a : b);
         final light = w8.labels.reduce((a, b) => a.grams <= b.grams ? a : b);
-        return 'Heaviest: ${s.catalog[heavy.productId].nameFor(2)}   Lightest: ${s.catalog[light.productId].nameFor(2)}';
+        return 'Heaviest: *${s.catalog[heavy.productId].nameFor(2)}*   Lightest: *${s.catalog[light.productId].nameFor(2)}*';
       }
-      if (done) return 'All weighed! Press Next.';
-      if (ready) return 'Now press Weigh!';
+      if (done) return 'All weighed! Press *Next*.';
+      if (ready) return 'Now press *Weigh*!';
       final what = '$need ${product.nameFor(need).toLowerCase()}';
-      return junior ? 'Put $what on the scale' : 'Target: ${_kg(s.scale.gramsFor(current, need))} for $what';
+      return junior ? 'Put *$what* on the scale' : 'Target: *${_kg(s.scale.gramsFor(current, need))}* for *$what*';
     }
 
     return Scaffold(
@@ -157,7 +158,11 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
 
           // ---------------- CUSTOMER, behind the button
           at(
-            customer.characterId == 'milo' ? 1326 : 1382, customer.characterId == 'milo' ? 244 : 292, 1634, 641,
+            // Milo's picture ends at the button, so he stands a little lower.
+            switch (customer.characterId) { 'milo' => 1326, 'poppy' => 1320, 'ollie' || 'coco' => 1330, _ => 1382 },
+            switch (customer.characterId) { 'milo' => 260, 'poppy' => 268, _ => 292 },
+            const {'ollie', 'coco'}.contains(customer.characterId) ? 1660 : 1634,
+            customer.characterId == 'milo' ? 657 : 648,
             Shopper(characterId: customer.characterId, variant: customer.variant, happy: done),
           ),
 
@@ -178,6 +183,7 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
                 key: ValueKey('kind_$id'),
                 _Kind(
                   product: s.catalog[id],
+                  ring: const [Color(0xFFE8B04A), Color(0xFF7FB2CF), Color(0xFFD673C0)][i % 3],
                   selected: id == current,
                   done: w8.weighed.containsKey(id),
                   onTap: () {
@@ -284,17 +290,20 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
           at(765, 549, 1161, 667,
               Breathe(on: ready, child: PictureButton(asset: '$_dir/weigh.webp', label: 'Weigh', sound: Sfx.scale, onTap: _weigh))),
           at(
-            690, 722, 1236, 776,
+            600, 716, 1310, 787,
             Center(
               child: DecoratedBox(
                 decoration: ShapeDecoration(
                   color: const Color(0xFF5A1BA8),
-                  shape: StadiumBorder(side: BorderSide(color: const Color(0xFFFFF3DE), width: 4 * k)),
+                  shape: StadiumBorder(side: BorderSide(color: Colors.white, width: 4.5 * k)),
                 ),
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 26 * k, vertical: 8 * k),
+                  padding: EdgeInsets.symmetric(horizontal: 32 * k, vertical: 12 * k),
                   child: FittedBox(
-                      fit: BoxFit.scaleDown, child: Text(tip(), style: pictureType(29 * k, color: Colors.white))),
+                      fit: BoxFit.scaleDown, child: Text.rich(TextSpan(style: pictureType(40 * k, color: Colors.white), children: [
+                        for (final (i, words) in tip().split('*').indexed)
+                          TextSpan(text: words, style: i.isOdd ? const TextStyle(color: Color(0xFFFFF01F)) : null),
+                      ]))),
                 ),
               ),
             ),
@@ -302,7 +311,7 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
 
           // ---------------- NEXT, glowing once everything has a label
           at(
-            1356, 649, 1691, 767,
+            1354, 660, 1689, 778,
             Breathe(
               on: done,
               child: DecoratedBox(
@@ -312,6 +321,9 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
                     if (done) ...[
                       BoxShadow(color: const Color(0xFFFFD400), blurRadius: 14 * k, spreadRadius: 14 * k),
                       BoxShadow(color: const Color(0xFFFFF7A0), spreadRadius: 9 * k),
+                    ] else ...[
+                      BoxShadow(color: const Color(0xFFA6CDF3), spreadRadius: 5.5 * k, offset: Offset(0, 3 * k)),
+                      BoxShadow(color: Colors.white, spreadRadius: 5 * k),
                     ],
                   ],
                 ),
@@ -322,7 +334,7 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
 
           // ---------------- A HAND TO SHOW THE WAY
           if (done)
-            at(1610, 690, 1720, 800, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k))))
+            at(1610, 700, 1720, 810, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k))))
           else if (ready)
             at(1080, 590, 1190, 700, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k))))
           else if (w8.onScale.isEmpty && w8.weighed.isEmpty)
@@ -338,8 +350,9 @@ class _WeighingSceneState extends ConsumerState<WeighingScene> {
 
 /// A small round button for one kind of produce, ticked off once weighed.
 class _Kind extends StatelessWidget {
-  const _Kind({required this.product, required this.selected, required this.done, required this.onTap});
+  const _Kind({required this.product, required this.ring, required this.selected, required this.done, required this.onTap});
   final ProductDefinition product;
+  final Color ring;
   final bool selected, done;
   final VoidCallback onTap;
 
@@ -356,9 +369,9 @@ class _Kind extends StatelessWidget {
             builder: (context, b) => DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: done ? const Color(0xFFBDEFA0) : (selected ? const Color(0xFFFFE680) : Colors.white),
+                color: done ? const Color(0xFFBDEFA0) : (selected ? const Color(0xFFFFDD75) : Colors.white),
                 border: Border.all(
-                    color: done ? const Color(0xFF2E9E1F) : (selected ? const Color(0xFFFF9A00) : const Color(0xFFCDB2D6)),
+                    color: done ? const Color(0xFF2E9E1F) : (selected ? const Color(0xFFFF9A00) : ring),
                     width: b.maxWidth * .06),
               ),
               child: Center(child: AisleProduct(product, size: b.biggest.shortestSide * .7)),

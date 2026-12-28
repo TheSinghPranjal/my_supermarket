@@ -170,6 +170,38 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('auto-scan: the belt rolls to the right, front item first, until it is empty', (tester) async {
+    final c = makeContainer();
+    final ctl = c.read(gameControllerProvider.notifier);
+    reach(ctl, 10, MissionActivity.scan);
+    await pumpApp(tester, const Size(2340, 1080), at: '/play', container: c);
+    final names = [for (final u in ctl.run!.checkout!.units) 'Scan ${ctl.product(u.productId).name}'];
+    double x(String n) => tester.getCenter(find.bySemanticsLabel(n)).dx;
+    expect(x(names.first), greaterThan(x(names.last)), reason: 'the front stands next to the scanner');
+    await tester.tap(find.bySemanticsLabel('Auto-scan'));
+    final order = <String>[];
+    var last = x(names.last);
+    for (var i = 0; i < 400 && find.byType(BarcodeStripe).evaluate().isNotEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      for (final u in ctl.run!.checkout!.scannedItems) {
+        if (!order.contains(u.productId)) order.add(u.productId);
+      }
+      if (find.bySemanticsLabel(names.last).evaluate().isNotEmpty) {
+        expect(x(names.last), greaterThanOrEqualTo(last - .01), reason: 'never backwards');
+        expect(x(names.last) - last, lessThan(12), reason: 'and never in a jump');
+        last = x(names.last);
+      }
+    }
+    expect(find.byType(BarcodeStripe), findsNothing);
+    expect(order, [for (final u in ctl.run!.checkout!.units) u.productId]);
+    expect(ctl.run!.checkout!.allScanned, isTrue);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.bySemanticsLabel('Everything is scanned! Take the payment.'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Take payment'));
+    await settle(tester);
+    expect(ctl.run!.step!.activity, isNot(MissionActivity.scan));
+  });
+
   testWidgets('scanning: payment waits until every item is on the receipt', (tester) async {
     final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
     final ctl = c.read(gameControllerProvider.notifier);
@@ -197,7 +229,7 @@ void main() {
     await tester.dragFrom(milk, scanner - milk);
     await settle(tester);
     expect(ctl.run!.checkout!.allScanned, isTrue);
-    expect(find.byType(BarcodeStripe), findsNWidgets(2), reason: 'the scanned shopping stands on the belt');
+    expect(find.byType(BarcodeStripe), findsNothing, reason: 'scanned shopping leaves the belt');
     expect(find.bySemanticsLabel(RegExp('^Scan ')), findsNothing, reason: 'but cannot be scanned twice');
 
     await tester.tap(find.bySemanticsLabel('Take payment'));

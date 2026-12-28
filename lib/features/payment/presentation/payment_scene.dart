@@ -141,7 +141,7 @@ class _PaymentSceneState extends ConsumerState<PaymentScene> {
             at(132, 340, 424, 676, Shopper(characterId: 'tutu', happy: auto || ready))
           else
             at(
-              customer.characterId == 'ollie' ? 118 : 150, 346, customer.characterId == 'ollie' ? 446 : 418, 664,
+              const {'ollie', 'coco'}.contains(customer.characterId) ? 118 : 150, 346, const {'ollie', 'coco'}.contains(customer.characterId) ? 446 : 418, 664,
               Shopper(
                   characterId: customer.characterId,
                   variant: customer.variant,

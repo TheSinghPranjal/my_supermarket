@@ -433,9 +433,10 @@ void main() {
   }
 
   // Ollie: the level popup, then every step of level 18.
-  testWidgets('shot ollie_popup', (t) async {
-    await _app(t, '/missions', size: const Size(2340, 1080), setup: (c) => _unlockTo(c, 18));
-    MissionBriefing.show(t.element(find.byType(MissionSelectScreen)), services.missions.byNumber(18));
+  for (final (who, level) in [('ollie', 18), ('poppy', 19), ('coco', 20)]) {
+  testWidgets('shot ${who}_popup', (t) async {
+    await _app(t, '/missions', size: const Size(2340, 1080), setup: (c) => _unlockTo(c, level));
+    MissionBriefing.show(t.element(find.byType(MissionSelectScreen)), services.missions.byNumber(level));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
     await t.runAsync(() async {
@@ -444,8 +445,9 @@ void main() {
       }
     });
     await t.pump(const Duration(milliseconds: 600));
-    await _save(t, 'ollie_popup');
+    await _save(t, '${who}_popup');
   });
+  }
   for (final a in [MissionActivity.scan, MissionActivity.pay, MissionActivity.bag, null]) {
     testWidgets('shot ollie_${a?.name ?? 'reward'}', (t) async {
       await _app(t, '/play', size: const Size(2340, 1080), setup: (c) {
@@ -462,4 +464,54 @@ void main() {
       await t.pump(const Duration(seconds: 7));
     });
   }
+
+  // Poppy: level 19 as in the picture, and the other steps of the level.
+  for (final a in [MissionActivity.weigh, MissionActivity.scan, MissionActivity.pay, null]) {
+    testWidgets('shot poppy_${a?.name ?? 'reward'}', (t) async {
+      await _app(t, '/play', size: const Size(2340, 1080), setup: (c) {
+        _unlockTo(c, 19);
+        c.startMission(services.missions.byNumber(19).missionId);
+        while (c.run!.step?.activity != a) {
+          playOneStep(c);
+        }
+      });
+      await _save(t, 'poppy_${a?.name ?? 'reward'}');
+      await t.pump(const Duration(seconds: 7));
+    });
+  }
+
+  // Coco: every step of level 20.
+  for (final a in [MissionActivity.weigh, MissionActivity.scan, MissionActivity.pay, MissionActivity.bag, null]) {
+    testWidgets('shot coco_${a?.name ?? 'reward'}', (t) async {
+      await _app(t, '/play', size: const Size(2340, 1080), setup: (c) {
+        _unlockTo(c, 20);
+        c.startMission(services.missions.byNumber(20).missionId);
+        while (c.run!.step?.activity != a) {
+          playOneStep(c);
+        }
+      });
+      await _save(t, 'coco_${a?.name ?? 'reward'}');
+      await t.pump(const Duration(seconds: 7));
+    });
+  }
+
+  // The belt while it rolls, a picture every 300 ms.
+  testWidgets('shot belt', (t) async {
+    await _app(t, '/play', size: const Size(2340, 1080), setup: (c) {
+      _unlockTo(c, 20);
+      c.startMission(services.missions.byNumber(20).missionId);
+      while (c.run!.step?.activity != MissionActivity.scan) {
+        playOneStep(c);
+      }
+    });
+    await _save(t, 'belt_0');
+    await t.tap(find.bySemanticsLabel('Auto-scan'));
+    for (var i = 1; i <= 9; i++) {
+      for (var j = 0; j < 19; j++) {
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      await _save(t, 'belt_$i');
+    }
+    await t.pump(const Duration(seconds: 7));
+  });
 }

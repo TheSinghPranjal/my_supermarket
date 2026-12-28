@@ -119,7 +119,7 @@ class _RewardSceneState extends ConsumerState<RewardScene> {
           if (customers.isNotEmpty)
             at(switch (customers.first) {
                   'milo' => const Rect.fromLTRB(300, 286, 676, 760),
-                  'ollie' => const Rect.fromLTRB(338, 304, 712, 758),
+                  'ollie' || 'coco' => const Rect.fromLTRB(338, 304, 712, 758),
                   _ => const Rect.fromLTRB(384, 304, 660, 758),
                 },
                 person(customers.first)),

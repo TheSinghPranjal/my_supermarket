@@ -92,16 +92,18 @@ class _ShopperState extends State<Shopper> with SingleTickerProviderStateMixin {
 
   Widget _picture(String path) => Image.asset(path, filterQuality: FilterQuality.medium, excludeFromSemantics: true);
 
-  /// A picture in two layers; [pivot] is the wrist, in canvas pixels.
-  Widget _layers(String name, Size size, Offset pivot) => SizedBox.fromSize(
+  /// A picture in two layers; [pivot] is the wrist, in canvas pixels. The hand
+  /// moves behind the body, or before it when it is [inFront].
+  Widget _layers(String name, Size size, Offset pivot, {bool inFront = false}) => SizedBox.fromSize(
         size: size,
         child: Stack(children: [
+          if (inFront) _picture('$_dir/${name}_body.webp'),
           WavingHand(
             pivot: Alignment(pivot.dx / size.width * 2 - 1, pivot.dy / size.height * 2 - 1),
             angle: widget.happy ? .26 : .16,
             child: _picture('$_dir/${name}_hand.webp'),
           ),
-          _picture('$_dir/${name}_body.webp'),
+          if (!inFront) _picture('$_dir/${name}_body.webp'),
         ]),
       );
 
@@ -112,6 +114,8 @@ class _ShopperState extends State<Shopper> with SingleTickerProviderStateMixin {
       'milo' when widget.feet => _picture('assets/images/briefing/milo_cut.webp'),
       'milo' => _layers('milo', const Size(616, 794), const Offset(142, 455)),
       'ollie' => _layers('ollie', const Size(548, 576), const Offset(361, 332)),
+      'poppy' => _layers('poppy', const Size(580, 764), const Offset(134, 388)),
+      'coco' => _layers('coco', const Size(560, 680), const Offset(374, 425), inFront: true),
       'bella' => _picture('assets/images/briefing/bella.webp'),
       'tutu' => _picture('$_dir/tutu.webp'),
       'kiki' => _picture('$_dir/${widget.counter ? 'kiki_half' : 'kiki'}.webp'),
