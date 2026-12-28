@@ -302,12 +302,13 @@ void main() {
     ('card', const Size(2340, 1080), PaymentMethod.card),
     ('change', const Size(2340, 1080), PaymentMethod.change),
     ('choose', const Size(2340, 1080), null),
+    ('milo', const Size(2340, 1080), null),
   ]) {
     testWidgets('shot pay_$name', (t) async {
       final c = await _app(t, '/play', size: size, setup: (c) {
         if (method == null) {
           _unlockTo(c, 12);
-          c.startFreePlay('bella');
+          c.startFreePlay(name == 'milo' ? 'milo' : 'bella');
           _playUntil(c, MissionActivity.pay);
         } else {
           final m = services.missions.missions.firstWhere(
@@ -320,6 +321,31 @@ void main() {
       });
       expect(c.read(gameControllerProvider).run!.step!.activity, MissionActivity.pay);
       await _save(t, 'pay_$name');
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    });
+  }
+
+  // The scanning counter: a start, half way, finished, and long lists.
+  for (final (name, size, level, scans) in [
+    ('start', const Size(2340, 1080), 8, 0),
+    ('half', const Size(2340, 1080), 10, 1),
+    ('done', const Size(1920, 1080), 8, 99),
+    ('tablet', const Size(2048, 1536), 8, 1),
+    ('long', const Size(2340, 1080), 105, 9),
+  ]) {
+    testWidgets('shot scan_$name', (t) async {
+      final c = await _app(t, '/play', size: size, setup: (c) {
+        _unlockTo(c, level);
+        c.startMission(services.missions.byNumber(level).missionId);
+        _playUntil(c, MissionActivity.scan);
+        for (var i = 0; i < scans && c.nextUnscanned() != null; i++) {
+          c.scanUnit(c.nextUnscanned()!);
+        }
+      });
+      expect(c.read(gameControllerProvider).run!.step!.activity, MissionActivity.scan);
+      await _save(t, 'scan_$name');
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 500));
       }

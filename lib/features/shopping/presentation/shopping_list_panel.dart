@@ -25,7 +25,7 @@ class ShoppingListRows extends StatelessWidget {
       final h = (box.maxHeight / rows).clamp(0.0, 71 * scale);
       return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         for (var r = 0; r < rows; r++) ...[
-          if (r > 0) SizedBox(width: double.infinity, height: 0, child: CustomPaint(painter: _Stitches(scale))),
+          if (r > 0) SizedBox(width: double.infinity, height: 0, child: CustomPaint(painter: Stitches(scale))),
           SizedBox(
             height: h,
             child: Row(children: [
@@ -102,9 +102,9 @@ class ShoppingListRows extends StatelessWidget {
   }
 }
 
-/// The stitched line between two rows.
-class _Stitches extends CustomPainter {
-  const _Stitches(this.scale);
+/// The stitched line between two rows, here and on the receipt.
+class Stitches extends CustomPainter {
+  const Stitches(this.scale);
   final double scale;
 
   @override
@@ -118,5 +118,5 @@ class _Stitches extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Stitches old) => old.scale != scale;
+  bool shouldRepaint(Stitches old) => old.scale != scale;
 }

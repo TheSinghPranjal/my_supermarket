@@ -27,6 +27,7 @@ python3 tools/generate_audio.py              # regenerates the original sound ef
 | Fruit, vegetables and small icons, cut from `assets/source/aisle.png` | `tools/build_aisle_art.py` → `assets/images/aisle/` |
 | Bakery and dairy goods, cut from `assets/source/{bakery,dairy}.png` | `tools/build_goods_art.py` → `assets/images/aisle/` |
 | Level popup, cut from `assets/source/briefing.png` | `tools/build_briefing_art.py` → `assets/images/briefing/` |
+| Scanning counter, cut from `assets/source/scan.png` | `tools/build_scan_art.py` → `assets/images/scan/` |
 | Payment counter, cut from `assets/source/paid.png` | `tools/build_paid_art.py` → `assets/images/paid/` |
 | Level Complete screen, cut from `assets/source/reward.png` | `tools/build_reward_art.py` → `assets/images/reward/` |
 | 83 products, 9 departments, shelves with fixed planograms | `lib/features/products`, `departments`, `shelves` |

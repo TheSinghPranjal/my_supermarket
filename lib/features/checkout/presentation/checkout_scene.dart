@@ -1,25 +1,29 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/audio/audio_manager.dart';
 import '../../../core/sketch/palette.dart';
-import '../../../shared/art/checkout_art.dart';
-import '../../../shared/art/scene_art.dart';
+import '../../../shared/widgets/picture_scene.dart';
 import '../../../shared/widgets/scene.dart';
-import '../../../shared/widgets/sketch_icons.dart';
 import '../../../shared/widgets/sketch_ui.dart';
 import '../../customers/domain/entities/customer.dart';
 import '../../customers/presentation/customer_avatar.dart';
 import '../../game/application/game_controller.dart';
 import '../../products/domain/entities/product_definition.dart';
-import '../../products/presentation/product_art.dart';
+import '../../shopping/presentation/aisle_art.dart' show AisleProduct, BrightArt;
+import '../../shopping/presentation/shopping_list_panel.dart' show Stitches;
 import '../../weighing/domain/weighing.dart';
 import '../domain/checkout.dart';
 
-/// Simple drawn barcode for Explorer mode (bars only, no long numbers).
+/// Artwork cut by tools/build_scan_art.py; rects below are in pixels of the
+/// original picture (assets/source/scan.png).
+const _dir = 'assets/images/scan';
+const _ink = Color(0xFF3B0A63);
+
+/// Simple drawn barcode (bars only, no long numbers).
 class BarcodeStripe extends StatelessWidget {
   const BarcodeStripe(this.code, {super.key, this.width = 70, this.height = 22});
   final String code;
@@ -50,6 +54,8 @@ class _BarcodePainter extends CustomPainter {
   bool shouldRepaint(_BarcodePainter old) => old.code != code;
 }
 
+/// The scanning counter: the customer's shopping waits on the belt, and every
+/// item goes over the scanner onto the receipt.
 class CheckoutScene extends ConsumerStatefulWidget {
   const CheckoutScene({super.key, required this.onHome, this.title});
   final VoidCallback onHome;
@@ -58,20 +64,26 @@ class CheckoutScene extends ConsumerStatefulWidget {
   ConsumerState<CheckoutScene> createState() => _CheckoutSceneState();
 }
 
-class _CheckoutSceneState extends ConsumerState<CheckoutScene> with TickerProviderStateMixin {
-  late final AnimationController _belt = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
+class _CheckoutSceneState extends ConsumerState<CheckoutScene> with SingleTickerProviderStateMixin {
   late final AnimationController _flash = AnimationController(vsync: this, duration: const Duration(milliseconds: 380));
   final _scannerKey = GlobalKey();
   Timer? _auto;
   String _display = '0';
-  CustomerPose _pose = CustomerPose.waiting;
+  double _scale = 1;
 
   SupermarketGameController get c => ref.read(gameControllerProvider.notifier);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final n in ['scene', 'tutu', 'auto', 'pay', 'home']) {
+      precacheImage(AssetImage('$_dir/$n.webp'), context);
+    }
+  }
+
+  @override
   void dispose() {
     _auto?.cancel();
-    _belt.dispose();
     _flash.dispose();
     super.dispose();
   }
@@ -89,11 +101,9 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with TickerProvid
           _flash.forward(from: 0);
           setState(() {
             _display = '${product.priceValue}';
-            _pose = CustomerPose.happy;
           });
           if (c.run?.checkout?.allScanned ?? false) {
             audio.play(Sfx.receipt);
-            setState(() => _pose = CustomerPose.happy);
             GentleHint.show(context, 'All scanned! Time to pay.', color: Palette.mint, ref: ref);
           }
         case ScanOutcome.duplicate:
@@ -109,7 +119,9 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with TickerProvid
     }
 
     if (from != null) {
-      FlyingProduct.fly(context, product, from, FlyingProduct.centerOf(_scannerKey), size: 90 * context.u, onLand: doScan);
+      final size = 120 * _scale;
+      FlyingProduct.fly(context, product, from, FlyingProduct.centerOf(_scannerKey),
+          size: size, picture: AisleProduct(product, size: size), onLand: doScan);
     } else {
       doScan();
     }
@@ -128,218 +140,274 @@ class _CheckoutSceneState extends ConsumerState<CheckoutScene> with TickerProvid
     });
   }
 
+  void _takePayment() {
+    if (!c.finishScanning()) {
+      GentleHint.show(context, 'Scan every item on the belt first!', ref: ref);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final u = context.u;
     final checkout = ref.watch(gameControllerProvider.select((g) => g.run?.checkout));
     final progress = ref.watch(gameControllerProvider.select((g) => g.progress));
     final customerId = ref.watch(gameControllerProvider.select((g) => g.run?.session?.customerId ?? 'milo'));
     final s = ref.watch(gameServicesProvider);
     if (checkout == null) return const SizedBox.shrink();
-    final look = s.progression.lookFor(progress);
     final junior = progress.isJunior;
     final receipt = checkout.receipt(s.catalog);
     final total = checkout.subtotal(s.catalog);
     final pending = checkout.unscanned;
+    final done = pending.isEmpty;
     final customer = s.customers[customerId];
 
-    return SceneScaffold(
-      background: CheckoutScenePainter(look),
-      title: widget.title ?? 'Checkout',
-      onHome: widget.onHome,
-      child: LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth, h = box.maxHeight;
-        final counterTop = h * .5;
-        return Stack(children: [
-          // Customer waiting on the left.
-          Positioned(
-            left: w * .01,
-            bottom: h * .36,
-            child: Column(children: [
-              SpeechBubble(
-                child: Text(pending.isEmpty ? 'How much is it?' : 'Beep beep! Scan my things, please.', style: context.ts(28)),
-              ),
-              CustomerAvatar(characterId: customer.characterId, variant: customer.variant, pose: _pose, height: h * .4),
-            ]),
+    return Scaffold(
+      backgroundColor: const Color(0xFF2FA9F2),
+      body: LayoutBuilder(builder: (context, box) {
+        final f = PictureFit(box.biggest,
+            frame: const Rect.fromLTWH(20, 13, 1804, 819), above: 255, below: 120, belowShare: .4);
+        final k = _scale = math.min(f.sx, f.sy);
+        Widget at(double l, double t, double r, double b, Widget child) =>
+            Positioned.fromRect(rect: f.rect(Rect.fromLTRB(l, t, r, b)), child: child);
+        Widget image(String file) => Image.asset('$_dir/$file.webp',
+            fit: BoxFit.fill, filterQuality: FilterQuality.medium, excludeFromSemantics: true);
+        Widget fit(Widget child, [Alignment to = Alignment.center]) =>
+            Align(alignment: to, child: FittedBox(fit: BoxFit.scaleDown, child: child));
+        TextStyle ink(double size) => pictureType(size * k, color: _ink);
+        Widget count(int v, String what, double l, double r) => at(
+            l, 46, r, 94,
+            Semantics(label: '$v $what', excludeSemantics: true, child: fit(Text('$v', style: ink(37)))));
+
+        return Stack(clipBehavior: Clip.hardEdge, children: [
+          Positioned.fromRect(rect: f.scene, child: image('scene')),
+
+          // ---------------- TOP BAR
+          at(65, 25, 172, 131, PictureButton(asset: '$_dir/home.webp', label: 'Home', onTap: widget.onHome)),
+          at(302, 46, 592, 104,
+              fit(Text((widget.title ?? 'Checkout').replaceFirst('  (', '\n('), textAlign: TextAlign.center, style: ink(39)))),
+          count(progress.coins, 'coins', 1304, 1366),
+          count(progress.stars, 'stars', 1504, 1566),
+
+          // ---------------- CUSTOMER, behind the counter
+          at(
+            158, 160, 476, 244,
+            fit(Text(done ? 'How much is it?' : 'Beep beep! Scan my\nthings, please!',
+                textAlign: TextAlign.center, style: ink(36).copyWith(height: 1.14))),
           ),
-          // Cashier Pip behind the counter.
-          Positioned(
-            left: w * .63,
-            top: counterTop - h * .4,
-            child: CustomerAvatar(characterId: 'pip', pose: pending.isEmpty ? CustomerPose.happy : CustomerPose.idle, height: h * .4),
-          ),
-          // Counter
-          Positioned(left: 0, right: 0, top: counterTop, bottom: 0, child: const CustomPaint(painter: CounterPainter())),
-          // Conveyor belt with units
-          Positioned(
-            left: w * .17,
-            width: w * .37,
-            top: counterTop - h * .02,
-            height: h * .1,
-            child: AnimatedBuilder(
-              animation: _belt,
-              builder: (_, _) => CustomPaint(painter: ConveyorPainter(pending.isEmpty ? 0 : _belt.value)),
-            ),
-          ),
-          Positioned(
-            left: w * .18,
-            width: w * .35,
-            top: counterTop - h * .2,
-            height: h * .22,
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  for (final unit in pending)
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4 * u),
-                      child: _BeltItem(
-                        product: s.catalog[unit.productId],
-                        size: h * .14,
-                        showBarcode: !junior,
-                        onTap: (from) => _scan(unit, from: from),
-                        unit: unit,
+          if (customer.characterId == 'tutu')
+            at(112, 266, 398, 550, image('tutu'))
+          else
+            at(
+              140, 274, 396, 519,
+              ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  maxHeight: 330 * f.sy,
+                  child: switch (customer.characterId) {
+                    final id && ('milo' || 'bella') =>
+                      Image.asset('assets/images/briefing/${id == 'milo' ? 'milo_cut' : id}.webp', filterQuality: FilterQuality.medium),
+                    final id => FittedBox(
+                        child: BrightArt(
+                          child: CustomerAvatar(
+                              characterId: id,
+                              variant: customer.variant,
+                              pose: checkout.scannedItems.isEmpty ? CustomerPose.waiting : CustomerPose.happy,
+                              height: 330),
+                        ),
                       ),
-                    ),
-                ]),
+                  },
+                ),
               ),
             ),
-          ),
-          // Scanner (drop target)
-          Positioned(
-            left: w * .54,
-            top: counterTop - h * .08,
-            width: h * .18,
-            height: h * .18,
-            child: DragTarget<CheckoutUnit>(
+
+          // ---------------- SCANNER
+          at(
+            772, 340, 990, 560,
+            DragTarget<CheckoutUnit>(
               onAcceptWithDetails: (d) => _scan(d.data),
               builder: (_, cand, _) => AnimatedBuilder(
+                key: _scannerKey,
                 animation: _flash,
-                builder: (_, _) => Container(
-                  key: _scannerKey,
-                  child: CustomPaint(
-                    painter: ScannerPainter(
-                      flash: _flash.isAnimating ? 1 - _flash.value : 0,
-                      glow: cand.isNotEmpty ? 1 : 0,
+                builder: (_, _) {
+                  final glow = _flash.isAnimating ? 1 - _flash.value : (cand.isNotEmpty ? .6 : 0.0);
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(radius: .62, colors: [
+                        const Color(0xFFFF5040).withValues(alpha: .85 * glow),
+                        const Color(0xFFFF2A2A).withValues(alpha: 0),
+                      ]),
                     ),
+                  );
+                },
+              ),
+            ),
+          ),
+          at(1238, 351, 1314, 391,
+              fit(Text(done ? '$total' : _display, style: pictureType(36 * k, color: const Color(0xFF2FE22B))), Alignment.centerRight)),
+
+          // ---------------- BELT
+          at(398, 330, 806, 540, _Belt(pending: pending, onTap: (unit, from) => _scan(unit, from: from))),
+
+          // ---------------- RECEIPT
+          at(1372, 244, 1716, 480, _ReceiptRows(lines: receipt, junior: junior, scale: k)),
+          at(1652, 498, 1710, 548, fit(Text('$total', style: ink(43)), Alignment.centerRight)),
+
+          // ---------------- BUTTONS
+          at(
+            318, 672, 660, 756,
+            Semantics(
+              label: done ? 'Everything is scanned! Take the payment.' : 'Drag or tap each item across the scanner.',
+              excludeSemantics: true,
+              child: fit(
+                Text.rich(
+                  TextSpan(
+                    style: pictureType(33 * k, color: Colors.white, shadows: [
+                      Shadow(color: const Color(0xFF21004F), offset: Offset(0, 1.6 * k), blurRadius: 2 * k),
+                    ]).copyWith(height: 1.18),
+                    children: [
+                      TextSpan(text: done ? 'Everything is scanned!\n' : 'Drag or tap each item\n'),
+                      TextSpan(text: done ? 'Take the payment.' : 'across the scanner.', style: const TextStyle(color: Color(0xFFFFF02E))),
+                    ],
                   ),
+                  textAlign: TextAlign.center,
                 ),
               ),
             ),
           ),
-          // Register display
-          Positioned(
-            left: w * .6,
-            top: counterTop - h * .2,
-            width: h * .3,
-            height: h * .26,
-            child: CustomPaint(painter: RegisterPainter(display: pending.isEmpty ? '$total' : _display)),
+          if (!done && (junior || progress.settings.autoCheckoutHelper))
+            at(778, 641, 1214, 780, PictureButton(asset: '$_dir/auto.webp', label: 'Auto-scan', onTap: _autoScan)),
+          at(
+            1239, 641, 1702, 780,
+            PictureButton(asset: '$_dir/pay.webp', label: 'Take payment', sound: done ? Sfx.register : Sfx.pop, onTap: _takePayment),
           ),
-          // Receipt
-          Positioned(
-            right: w * .01,
-            top: h * .02,
-            width: w * .2,
-            height: h * .62,
-            child: CustomPaint(
-              painter: const ReceiptPainter(),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(14 * u, 12 * u, 14 * u, 22 * u),
-                child: Column(children: [
-                  Text('RECEIPT', style: context.ts(30)),
-                  Expanded(
-                    child: ListView(children: [
-                      for (final line in receipt)
-                        Padding(
-                          padding: EdgeInsets.symmetric(vertical: 2 * u),
-                          child: Row(children: [
-                            ProductArt(s.catalog[line.productId], size: 40 * u),
-                            SizedBox(width: 6 * u),
-                            Expanded(
-                              child: Text(
-                                '${line.quantity} × ${line.unitPrice}${line.grams != null && !junior ? '  (${ProduceScaleService.format(line.grams!)})' : ''}',
-                                style: context.ts(22),
-                              ),
-                            ),
-                            Text('${line.lineTotal}', style: context.ts(26)),
-                          ]),
-                        ),
-                    ]),
-                  ),
-                  Container(height: 2, color: Palette.graphite),
-                  Row(children: [
-                    Text('TOTAL', style: context.ts(30)),
-                    const Spacer(),
-                    SizedBox.square(dimension: 32 * u, child: const CustomPaint(painter: MoneyPainter(1))),
-                    SizedBox(width: 4 * u),
-                    Text('$total', style: context.ts(36, color: Palette.tomato)),
-                  ]),
-                ]),
-              ),
+          if (done)
+            at(1610, 700, 1720, 810, IgnorePointer(child: FittedBox(child: TutorialHand(size: 110 * k))))
+          else if (checkout.scannedItems.isEmpty)
+            Positioned.fromRect(
+              rect: f.rect(const Rect.fromLTWH(455, 430, 110, 110)),
+              child: IgnorePointer(child: TutorialHand(size: 110 * k, drag: Offset(390 * f.sx, 0))),
             ),
-          ),
-          // Controls
-          Positioned(
-            right: w * .02,
-            bottom: h * .04,
-            child: Row(children: [
-              if (pending.isNotEmpty && (junior || progress.settings.autoCheckoutHelper))
-                SketchButton(label: 'Auto-scan', icon: SketchIconType.scan, color: Palette.sky, size: .85, onTap: _autoScan),
-              SizedBox(width: 12 * u),
-              SketchButton(
-                label: 'Take payment',
-                icon: SketchIconType.coin,
-                color: Palette.green,
-                enabled: pending.isEmpty,
-                sound: Sfx.register,
-                onTap: () {
-                  if (!c.finishScanning()) {
-                    GentleHint.show(context, 'Scan every item on the belt first!', ref: ref);
-                  }
-                },
-              ),
-            ]),
-          ),
-          if (pending.isNotEmpty && checkout.scannedItems.isEmpty)
-            Positioned(
-              left: w * .2,
-              top: counterTop - h * .2,
-              child: TutorialHand(size: h * .12, drag: Offset(w * .32, 0)),
-            ),
-          Positioned(
-            left: w * .03,
-            bottom: h * .06,
-            child: Text(
-              pending.isEmpty ? 'Everything is scanned!' : 'Drag or tap each item across the scanner',
-              style: context.ts(32, color: Palette.white),
-            ),
-          ),
         ]);
       }),
     );
   }
 }
 
+/// The shopping that still has to be scanned, as large as fits on the belt.
+class _Belt extends StatelessWidget {
+  const _Belt({required this.pending, required this.onTap});
+  final List<CheckoutUnit> pending;
+  final void Function(CheckoutUnit unit, Offset from) onTap;
+
+  @override
+  Widget build(BuildContext context) => Consumer(builder: (context, ref, _) {
+        final catalog = ref.watch(gameServicesProvider).catalog;
+        return LayoutBuilder(builder: (context, b) {
+          final n = pending.length;
+          // Two stand like in the picture; from five on, the belt scrolls.
+          final size = math.min(b.maxHeight * .86, b.maxWidth / n.clamp(2, 4) * .92);
+          return Align(
+            alignment: Alignment.bottomLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: n > 4 ? null : const NeverScrollableScrollPhysics(),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                for (final unit in pending)
+                  Padding(
+                    key: ValueKey(unit.unitId),
+                    padding: EdgeInsets.symmetric(horizontal: size * .04),
+                    child: _BeltItem(product: catalog[unit.productId], size: size, unit: unit, onTap: (from) => onTap(unit, from)),
+                  ),
+              ]),
+            ),
+          );
+        });
+      });
+}
+
 class _BeltItem extends StatelessWidget {
-  const _BeltItem({required this.product, required this.size, required this.showBarcode, required this.onTap, required this.unit});
+  const _BeltItem({required this.product, required this.size, required this.onTap, required this.unit});
   final ProductDefinition product;
   final double size;
-  final bool showBarcode;
   final CheckoutUnit unit;
   final void Function(Offset from) onTap;
 
   @override
   Widget build(BuildContext context) {
-    final art = Column(mainAxisSize: MainAxisSize.min, children: [
-      ProductArt(product, size: size),
-      if (showBarcode) BarcodeStripe(product.barcodeId, width: size * .7, height: size * .18),
-    ]);
-    return Draggable<CheckoutUnit>(
-      data: unit,
-      feedback: ProductArt(product, size: size * 1.1),
-      childWhenDragging: Opacity(opacity: .3, child: art),
-      child: GestureDetector(onTapUp: (d) => onTap(d.globalPosition), child: art),
+    final art = SizedBox.square(
+      dimension: size,
+      child: Stack(alignment: Alignment.bottomCenter, children: [
+        AisleProduct(product, size: size),
+        Container(
+          margin: EdgeInsets.only(bottom: size * .05),
+          padding: EdgeInsets.symmetric(horizontal: size * .05, vertical: size * .03),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(size * .08),
+            border: Border.all(color: const Color(0xFF5B4A9C), width: size * .013),
+          ),
+          child: BarcodeStripe(product.barcodeId, width: size * .38, height: size * .14),
+        ),
+      ]),
     );
+    return Semantics(
+      button: true,
+      label: 'Scan ${product.name}',
+      excludeSemantics: true,
+      child: Draggable<CheckoutUnit>(
+        data: unit,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: FractionalTranslation(translation: const Offset(-.5, -.5), child: AisleProduct(product, size: size * 1.05)),
+        childWhenDragging: Opacity(opacity: .3, child: art),
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTapUp: (d) => onTap(d.globalPosition), child: art),
+      ),
+    );
+  }
+}
+
+/// Picture, name, how many and price of everything scanned so far.
+class _ReceiptRows extends ConsumerWidget {
+  const _ReceiptRows({required this.lines, required this.junior, required this.scale});
+  final List<ReceiptLine> lines;
+  final bool junior;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final catalog = ref.watch(gameServicesProvider).catalog;
+    return LayoutBuilder(builder: (context, b) {
+      final h = (b.maxHeight / math.max(lines.length, 1)).clamp(38 * scale, 83 * scale);
+      final text = math.min(h * .44, 33 * scale);
+      Widget fit(String t, Alignment to) => Align(
+          alignment: to,
+          child: FittedBox(fit: BoxFit.scaleDown, child: Text(t, maxLines: 1, style: pictureType(text, color: const Color(0xFF4A0F3C)))));
+      final rows = [
+        for (final line in lines)
+          SizedBox(
+            height: h,
+            child: Stack(children: [
+              Row(children: [
+                SizedBox(width: 6 * scale),
+                AisleProduct(catalog[line.productId], size: math.min(h * .86, 62 * scale)),
+                SizedBox(width: 10 * scale),
+                Expanded(
+                  flex: 10,
+                  child: fit(
+                      '${catalog[line.productId].nameFor(line.quantity)}'
+                      '${line.grams != null && !junior ? ' ${ProduceScaleService.format(line.grams!)}' : ''}',
+                      Alignment.centerLeft),
+                ),
+                SizedBox(width: 6 * scale),
+                Expanded(flex: 5, child: fit('× ${line.quantity}', Alignment.center)),
+                Expanded(flex: 4, child: fit('${line.lineTotal}', Alignment.centerRight)),
+                SizedBox(width: 10 * scale),
+              ]),
+              Positioned(left: 4 * scale, right: 4 * scale, bottom: 1, height: 0, child: CustomPaint(painter: Stitches(scale))),
+            ]),
+          ),
+      ];
+      // A long receipt keeps its newest line in sight.
+      final long = lines.length * h > b.maxHeight + 1;
+      return ListView(padding: EdgeInsets.zero, reverse: long, children: long ? rows.reversed.toList() : rows);
+    });
   }
 }

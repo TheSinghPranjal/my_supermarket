@@ -63,6 +63,7 @@ flutter:
     - assets/images/briefing/
     - assets/images/reward/
     - assets/images/paid/
+    - assets/images/scan/
 
   fonts:
     - family: PatrickHand

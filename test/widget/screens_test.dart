@@ -154,6 +154,40 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('scanning: payment waits until every item is on the receipt', (tester) async {
+    final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
+    final ctl = c.read(gameControllerProvider.notifier);
+    for (final before in services.missions.missions.where((b) => b.number < 8)) {
+      ctl.startMission(before.missionId);
+      playActiveRun(ctl);
+      ctl.clearFinishedRun();
+    }
+    ctl.startMission(services.missions.byNumber(8).missionId);
+    while (ctl.run!.step!.activity != MissionActivity.scan) {
+      playOneStep(ctl);
+    }
+    await settle(tester);
+
+    await tester.tap(find.bySemanticsLabel('Take payment'));
+    await settle(tester);
+    expect(ctl.run!.step!.activity, MissionActivity.scan, reason: 'nothing scanned yet');
+
+    // Tap one, drag the other.
+    await tester.tap(find.bySemanticsLabel('Scan Carrot'));
+    await settle(tester);
+    expect(ctl.run!.checkout!.scannedItems.single.productId, 'carrot');
+    final milk = tester.getCenter(find.bySemanticsLabel('Scan Milk'));
+    final scanner = tester.getCenter(find.byWidgetPredicate((w) => w is DragTarget));
+    await tester.dragFrom(milk, scanner - milk);
+    await settle(tester);
+    expect(ctl.run!.checkout!.allScanned, isTrue);
+
+    await tester.tap(find.bySemanticsLabel('Take payment'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctl.run!.step!.activity, MissionActivity.pay);
+    await settle(tester);
+  });
+
   testWidgets('payment: Thank you finishes it, coins can be counted and taken back', (tester) async {
     final c = await pumpApp(tester, const Size(1920, 1080), at: '/play');
     final ctl = c.read(gameControllerProvider.notifier);

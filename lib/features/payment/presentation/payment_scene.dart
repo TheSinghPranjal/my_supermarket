@@ -142,7 +142,7 @@ class _PaymentSceneState extends ConsumerState<PaymentScene> {
             at(
               150, 346, 418, 664,
               switch (customer.characterId) {
-                final id && ('milo' || 'bella') => Image.asset('assets/images/briefing/$id.webp',
+                final id && ('milo' || 'bella') => Image.asset('assets/images/briefing/${id == 'milo' ? 'milo_cut' : id}.webp',
                     alignment: Alignment.bottomCenter, filterQuality: FilterQuality.medium),
                 final id => FittedBox(
                     alignment: Alignment.bottomCenter,
